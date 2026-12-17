@@ -4,7 +4,7 @@ A browser-based editor for drawing schematic transit maps. You place stations, d
 
 MIT license. Maps save as JSON so you can put them in git.
 
-![Nodal banner](docs/banner.svg)
+![Nodal banner](.github/splash.png)
 
 ![Demo](docs/demo.gif)
 
