@@ -16,8 +16,16 @@ import {
   moveStationCommand,
   renameLineCommand,
   renameStationCommand,
+  replaceMapCommand,
+  resetStationLabelPlacementCommand,
+  setAllStationAnchorsCommand,
   setLineColorCommand,
   setLineStyleCommand,
+  setLineWidthCommand,
+  setMapStyleCommand,
+  setStationAnchorCommand,
+  setStationLabelOffsetCommand,
+  setStationRotationCommand,
   setTitleCommand,
   type Anchor,
   type LineStyle,
@@ -142,6 +150,11 @@ interface EditorState {
   showMiniMap: boolean;
   shortcutsOpen: boolean;
   addonManagerOpen: boolean;
+  linesPanelTab: "lines" | "history";
+  propertiesTab: "props" | "map" | "align";
+  /** Collapsible inspector sections, keyed by section key. Kept in the store so
+   * sections inside a selection-conditional block do not reset on reselection. */
+  openSections: Record<string, boolean>;
   cursorPos: Vec2 | null;
   hiddenLineIds: Record<string, boolean>;
   bilingualLabels: boolean;
@@ -179,6 +192,8 @@ interface EditorState {
   setStationSymbol(id: string, symbolId: string | undefined): void;
   saveStationSymbol(symbol: StationSymbol, stationId?: string): void;
   setStationAnchor(id: string, anchor: Anchor): void;
+  resetStationLabelPlacement(id: string): void;
+  applyAnchorToAllStations(anchor: Anchor): void;
   addLine(name: string): string;
   setActiveLine(id: string | null): void;
   setLineColor(lineId: string, color: string): void;
@@ -186,6 +201,7 @@ interface EditorState {
   setLineStyle(id: string, style: LineStyle): void;
   setLineWidth(id: string, width: number): void;
   deleteLine(id: string): void;
+  duplicateLine(id: string): string | null;
   toggleLineVisibility(id: string): void;
   setMapBackground(color: string): void;
   setStationPosition(id: string, pos: Vec2): void;
@@ -222,6 +238,9 @@ interface EditorState {
   toggleDPad(): void;
   setShortcutsOpen(open: boolean): void;
   setAddonManagerOpen(open: boolean): void;
+  setLinesPanelTab(tab: "lines" | "history"): void;
+  setPropertiesTab(tab: "props" | "map" | "align"): void;
+  setSectionOpen(key: string, open: boolean): void;
   setCursorPos(pos: Vec2 | null): void;
   zoomIn(): void;
   zoomOut(): void;
@@ -236,6 +255,19 @@ const initialMap = emptyMap("Untitled map");
 
 export const useEditor = create<EditorState>((set, get) => {
   const stack = new CommandStack(initialMap);
+  // Every map edit must go through the stack. Direct `set({ map })` updates
+  // diverge from `stack.current`, so the next dispatched command (connect,
+  // move, rename, ...) applies on top of the stale stack map and silently
+  // resets those settings. Always dispatch instead.
+  const dispatch = (cmd: import("@nodal/core").Command, extra?: Partial<EditorState>) => {
+    set({ map: stack.dispatch(cmd), lastActionLabel: cmd.label, ...extra });
+  };
+  const patchStyle = (label: string, patch: Partial<MetroMap["style"]>) => {
+    const cur = get().map.style;
+    const from: Record<string, unknown> = {};
+    for (const k of Object.keys(patch)) from[k] = (cur as unknown as Record<string, unknown>)[k];
+    dispatch(setMapStyleCommand(label, from as Partial<MetroMap["style"]>, patch));
+  };
   return {
     map: initialMap,
     stack,
@@ -277,6 +309,9 @@ export const useEditor = create<EditorState>((set, get) => {
     showMiniMap: getStoredBool("nodal:show_minimap", false),
     shortcutsOpen: false,
     addonManagerOpen: false,
+    linesPanelTab: "lines",
+    propertiesTab: "props",
+    openSections: {},
     cursorPos: null,
     hiddenLineIds: {},
     bilingualLabels: getStoredBool("nodal:bilingual", true),
@@ -306,11 +341,10 @@ export const useEditor = create<EditorState>((set, get) => {
           lines,
         };
       } };
-      set((s) => ({
-        map: applyTemplate(s.map, tpl),
-        lastActionLabel: `Template: ${tpl.name}`,
+      const before = get().map;
+      dispatch(replaceMapCommand(`Template: ${tpl.name}`, before, applyTemplate(before, tpl)), {
         toast: `Template applied: ${tpl.name}`,
-      }));
+      });
     },
     addStandaloneLabel: (pos, text) => {
       const id = createId();
@@ -322,10 +356,13 @@ export const useEditor = create<EditorState>((set, get) => {
         position: { ...pos },
         anchor: "N" as Anchor,
       };
-      set((s) => ({
-        map: { ...s.map, labels: { ...s.map.labels, [id]: label } },
-        lastActionLabel: "Add label",
-      }));
+      const before = get().map;
+      dispatch(
+        replaceMapCommand("Add label", before, {
+          ...before,
+          labels: { ...before.labels, [id]: label },
+        }),
+      );
     },
 
     setStartupOpen: (open) => set({ startupOpen: open }),
@@ -381,6 +418,10 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
     setAddonManagerOpen: (open) => set({ addonManagerOpen: open }),
+    setLinesPanelTab: (tab) => set({ linesPanelTab: tab }),
+    setPropertiesTab: (tab) => set({ propertiesTab: tab }),
+    setSectionOpen: (key, open) =>
+      set((s) => ({ openSections: { ...s.openSections, [key]: open } })),
     setCursorPos: (pos) => set({ cursorPos: pos }),
     toggleLineVisibility: (id) => {
       set((s) => ({
@@ -429,22 +470,31 @@ export const useEditor = create<EditorState>((set, get) => {
       }
       const s = map.stations[id];
       if (!s) return;
-      set((st) => ({
-        map: {
-          ...st.map,
-          stations: {
-            ...st.map.stations,
-            [id]: {
-              ...withStationSymbol(st.map.stations[id]!, copiedStationAttrs.symbolId && st.map.stationSymbols?.[copiedStationAttrs.symbolId] ? copiedStationAttrs.symbolId : undefined),
-              kind: copiedStationAttrs.kind,
-              labelAnchor: copiedStationAttrs.labelAnchor,
-              ...(copiedStationAttrs.rotation !== undefined ? { rotation: copiedStationAttrs.rotation } : {}),
-              ...(copiedStationAttrs.labelOffset ? { labelOffset: structuredClone(copiedStationAttrs.labelOffset) } : {}),
-            },
-          },
-        },
-        toast: "Station style applied",
-      }));
+      const beforeStation = structuredClone(s);
+      const symbolId =
+        copiedStationAttrs.symbolId && map.stationSymbols?.[copiedStationAttrs.symbolId]
+          ? copiedStationAttrs.symbolId
+          : undefined;
+      const pasted = {
+        ...withStationSymbol(s, symbolId),
+        kind: copiedStationAttrs.kind,
+        labelAnchor: copiedStationAttrs.labelAnchor,
+        ...(copiedStationAttrs.rotation !== undefined ? { rotation: copiedStationAttrs.rotation } : {}),
+        ...(copiedStationAttrs.labelOffset ? { labelOffset: structuredClone(copiedStationAttrs.labelOffset) } : {}),
+      };
+      const cmd: import("@nodal/core").Command = {
+        name: "SetStationKind",
+        label: "Paste station style",
+        apply: (m) =>
+          m.stations[id]
+            ? { ...m, stations: { ...m.stations, [id]: structuredClone(pasted) } }
+            : m,
+        revert: (m) =>
+          m.stations[id]
+            ? { ...m, stations: { ...m.stations, [id]: structuredClone(beforeStation) } }
+            : m,
+      };
+      dispatch(cmd, { toast: "Station style applied" });
     },
     autoEnglishName: (id) => {
       const s = get().map.stations[id];
@@ -629,11 +679,26 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     setStationAnchor: (id, anchor) => {
       const s = get().map.stations[id];
+      if (!s || s.labelAnchor === anchor) return;
+      dispatch(setStationAnchorCommand(id, s.labelAnchor, anchor));
+    },
+    resetStationLabelPlacement: (id) => {
+      const s = get().map.stations[id];
       if (!s) return;
-      set((st) => ({
-        map: { ...st.map, stations: { ...st.map.stations, [id]: { ...st.map.stations[id]!, labelAnchor: anchor } } },
-        lastActionLabel: "Change label position",
-      }));
+      if (s.labelAnchor === "N" && !s.labelOffset) return;
+      dispatch(
+        resetStationLabelPlacementCommand(id, {
+          anchor: s.labelAnchor,
+          ...(s.labelOffset ? { offset: { ...s.labelOffset } } : {}),
+        }),
+      );
+    },
+    applyAnchorToAllStations: (anchor) => {
+      const stations = get().map.stations;
+      const from: Record<string, Anchor> = {};
+      for (const [id, s] of Object.entries(stations)) from[id] = s.labelAnchor;
+      if (Object.values(from).every((a) => a === anchor)) return;
+      dispatch(setAllStationAnchorsCommand(from, anchor), { toast: "Label position applied to all stations" });
     },
     addLine: (name) => {
       const id = createId();
@@ -668,16 +733,8 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     setLineWidth: (id, width) => {
       const l = get().map.lines[id];
-      if (!l) return;
-      const prev = structuredClone(l);
-      const cmd: import("@nodal/core").Command = {
-        name: "SetLineColor",
-        label: "Change line width",
-        apply: (m) => ({ ...m, lines: { ...m.lines, [id]: { ...m.lines[id]!, width } } }),
-        revert: (m) => ({ ...m, lines: { ...m.lines, [id]: structuredClone(prev) } }),
-      };
-      const map = get().stack.dispatch(cmd);
-      set({ map, lastActionLabel: cmd.label });
+      if (!l || (l.width ?? 10) === width) return;
+      dispatch(setLineWidthCommand(id, l.width ?? 10, width));
     },
     deleteLine: (id) => {
       const l = get().map.lines[id];
@@ -688,11 +745,21 @@ export const useEditor = create<EditorState>((set, get) => {
       const nextSel = get().selectedLineId === id ? null : get().selectedLineId;
       set({ map, activeLineId: nextActive, selectedLineId: nextSel, lastActionLabel: cmd.label, toast: "Line deleted" });
     },
+    duplicateLine: (id) => {
+      const src = get().map.lines[id];
+      if (!src) return null;
+      const newId = createId();
+      const copy = structuredClone(src);
+      copy.id = newId;
+      copy.name = { ...copy.name, en: `${copy.name.en ?? "Line"} copy` };
+      const cmd = addLineCommand(newId, copy);
+      const map = get().stack.dispatch(cmd);
+      set({ map, activeLineId: newId, selectedLineId: newId, selectedStationId: null, lastActionLabel: "Duplicate line", toast: "Line duplicated" });
+      return newId;
+    },
     setMapBackground: (color) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, background: color } },
-        lastActionLabel: "Change background",
-      }));
+      if (get().map.style.background === color) return;
+      patchStyle("Change background", { background: color });
     },
     setStationPosition: (id, pos) => {
       const s = get().map.stations[id];
@@ -702,87 +769,44 @@ export const useEditor = create<EditorState>((set, get) => {
       set({ map, lastActionLabel: cmd.label });
     },
     setStationRotation: (id, deg) => {
-      set((st) => ({
-        map: {
-          ...st.map,
-          stations: { ...st.map.stations, [id]: { ...st.map.stations[id]!, rotation: ((deg % 360) + 360) % 360 } },
-        },
-        lastActionLabel: "Rotate station",
-      }));
+      const s = get().map.stations[id];
+      if (!s) return;
+      const to = ((deg % 360) + 360) % 360;
+      if ((s.rotation ?? 0) === to) return;
+      dispatch(setStationRotationCommand(id, s.rotation, to));
     },
     setStationLabelOffset: (id, offset) => {
-      set((st) => ({
-        map: {
-          ...st.map,
-          stations: { ...st.map.stations, [id]: { ...st.map.stations[id]!, labelOffset: { ...offset } } },
-        },
-        lastActionLabel: "Nudge label",
-      }));
+      const s = get().map.stations[id];
+      if (!s) return;
+      const cur = s.labelOffset;
+      if (cur && cur.x === offset.x && cur.y === offset.y) return;
+      dispatch(
+        setStationLabelOffsetCommand(id, cur ? { ...cur } : undefined, { ...offset }),
+      );
     },
-    setFontSize: (n) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, fontSize: Math.min(32, Math.max(8, n)) } },
-        lastActionLabel: "Change label size",
-      }));
-    },
-    setFontFamily: (f) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, fontFamily: f } },
-        lastActionLabel: "Change font",
-      }));
-    },
-    setLabelColor: (c) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, labelColor: c } },
-        lastActionLabel: "Change text color",
-      }));
-    },
-    setFontWeight: (w) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, fontWeight: w } },
-        lastActionLabel: "Change text weight",
-      }));
-    },
-    setFontStyle: (v) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, fontStyle: v } },
-        lastActionLabel: "Change text style",
-      }));
-    },
-    setTextTransform: (t) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, textTransform: t } },
-        lastActionLabel: "Change text case",
-      }));
-    },
-    setLetterSpacing: (n) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, letterSpacing: Math.min(8, Math.max(-2, n)) } },
-        lastActionLabel: "Change letter spacing",
-      }));
-    },
-    setStationRadius: (n) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, stationRadius: Math.min(16, Math.max(3, n)) } },
-        lastActionLabel: "Change station size",
-      }));
-    },
-    setGridStep: (n) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, gridStep: Math.min(120, Math.max(10, n)) } },
-        lastActionLabel: "Change grid",
-      }));
-    },
+    setFontSize: (n) => patchStyle("Change label size", { fontSize: Math.min(32, Math.max(8, n)) }),
+    setFontFamily: (f) => patchStyle("Change font", { fontFamily: f }),
+    setLabelColor: (c) => patchStyle("Change text color", { labelColor: c }),
+    setFontWeight: (w) => patchStyle("Change text weight", { fontWeight: w }),
+    setFontStyle: (v) => patchStyle("Change text style", { fontStyle: v }),
+    setTextTransform: (t) => patchStyle("Change text case", { textTransform: t }),
+    setLetterSpacing: (n) =>
+      patchStyle("Change letter spacing", { letterSpacing: Math.min(8, Math.max(-2, n)) }),
+    setStationRadius: (n) =>
+      patchStyle("Change station size", { stationRadius: Math.min(16, Math.max(3, n)) }),
+    setGridStep: (n) => patchStyle("Change grid", { gridStep: Math.min(120, Math.max(10, n)) }),
     connectStations: (lineId, from, to) => {
       if (from === to) return;
       const cmd = addSegmentCommand(lineId, from, to);
       const before = JSON.stringify(get().map.lines[lineId]);
       const map = get().stack.dispatch(cmd);
       if (JSON.stringify(map.lines[lineId]) === before) {
-        set({ toast: "These stations are already connected on this line" });
+        set({ toast: "These stations are already connected on this line", activeLineId: lineId });
         return;
       }
-      set({ map, lastActionLabel: cmd.label });
+      // Keep the current selection: connecting stations must not swap the
+      // inspector to the line and discard the station settings being edited.
+      set({ map, lastActionLabel: cmd.label, activeLineId: lineId });
     },
     renameMap: (title) => {
       const cmd = setTitleCommand(get().map.meta.title, title);
@@ -824,22 +848,12 @@ export const useEditor = create<EditorState>((set, get) => {
         toast: "New map created",
       });
     },
-    setLabelLanguage: (lang) => {
-      set((s) => ({
-        map: { ...s.map, style: { ...s.map.style, labelLanguage: lang } },
-      }));
-    },
+    setLabelLanguage: (lang) => patchStyle("Change label language", { labelLanguage: lang }),
     avoidLabelOverlaps: () => {
       const before = get().map;
-      const after = avoidLabels(before, get().bilingualLabels);
-      const cmd: import("@nodal/core").Command = {
-        name: "SetTitle",
-        label: "Arrange labels",
-        apply: () => after,
-        revert: () => before,
-      };
-      const map = get().stack.dispatch(cmd);
-      set({ map, lastActionLabel: cmd.label, toast: "Labels arranged" });
+      dispatch(replaceMapCommand("Arrange labels", before, avoidLabels(before, get().bilingualLabels)), {
+        toast: "Labels arranged",
+      });
     },
   };
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyMap } from "./types.js";
-import { avoidLabelOverlaps, chainPoints, computeParallelOffsets, labelBox, offsetPolyline, trackKey } from "./layout.js";
+import { avoidLabelOverlaps, chainPoints, computeParallelOffsets, labelBox, offsetPolyline, routedPoints, trackKey } from "./layout.js";
 
 function twoStations() {
   const m = emptyMap("T");
@@ -70,6 +70,26 @@ describe("trackKey / parallel offsets", () => {
 
     // Shared segment s2->s3 on l2 has offset +5 -> y = 105
     expect(ptsL2[ptsL2.length - 1]?.y).toBe(105);
+  });
+});
+
+describe("straight segment routing", () => {
+  it("draws a non-axis segment straight instead of inserting an elbow", () => {
+    // Taoyuan Green Line G06 -> G07 in the reported screenshot: (2700,3100) -> (2800,2900)
+    expect(routedPoints({ x: 2700, y: 3100 }, { x: 2800, y: 2900 })).toEqual([
+      { x: 2700, y: 3100 },
+      { x: 2800, y: 2900 },
+    ]);
+  });
+  it("chainPoints keeps station geometry without forced elbows", () => {
+    const m = emptyMap("T");
+    m.stations["a"] = { id: "a", name: { en: "A" }, position: { x: 2800, y: 2900 }, kind: "normal", labelAnchor: "N" };
+    m.stations["b"] = { id: "b", name: { en: "B" }, position: { x: 2700, y: 3100 }, kind: "normal", labelAnchor: "N" };
+    m.lines["l1"] = { id: "l1", name: { en: "L1" }, color: "#000000", style: "solid", segments: [{ from: "a", to: "b" }] };
+    expect(chainPoints(m, ["a", "b"], "l1")).toEqual([
+      { x: 2800, y: 2900 },
+      { x: 2700, y: 3100 },
+    ]);
   });
 });
 

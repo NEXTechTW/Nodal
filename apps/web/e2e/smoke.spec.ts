@@ -58,7 +58,7 @@ test("station symbol and anchor controls update the selected marker", async ({ p
   await symbols.nth(1).click();
   await expect(symbols.nth(1)).toHaveAttribute("aria-pressed", "true");
   await expect(station.locator(":scope > rect")).toHaveCount(0);
-  const anchors = page.locator(".anchor-btn");
+  const anchors = page.locator(".anchor-grid .anchor-btn");
   await expect(anchors).toHaveCount(8);
   await anchors.last().click();
   await expect(anchors.last()).toHaveAttribute("aria-pressed", "true");

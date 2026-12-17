@@ -563,35 +563,70 @@ button, input, select { font: inherit; color: inherit; }
 }
 .station-coordinate-fields .prop-row { min-width: 0; gap: var(--space-1); }
 .station-coordinate-fields .prop-label { flex: none; width: auto; }
-.station-anchor-row {
+/* Label placement: anchor pad on the left, current anchor + nudge pad right. */
+.label-placement {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  align-items: flex-start;
+  gap: var(--space-3);
   margin-bottom: var(--space-3);
 }
+.label-placement-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1;
+}
+.prop-label-inline {
+  font-size: var(--text-11);
+  color: var(--color-text-secondary);
+}
+.anchor-current {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-12);
+  color: var(--color-text);
+}
+.anchor-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-10);
+  color: var(--color-text-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-1);
+  padding: 0 4px;
+}
+.nudge-pad { display: flex; flex-direction: column; gap: var(--space-1); }
+.nudge-pad-btns { display: flex; gap: 2px; }
+.nudge-btn { font-size: var(--text-13); }
+.label-placement-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.label-placement-actions .btn { flex: 1; }
 
-/* Anchor reference point, matching the compact transform inspector. */
+/* Anchor pad: station dot in the middle, eight label directions around it. */
 .anchor-grid {
   display: grid;
-  grid-template-columns: repeat(3, 26px);
-  grid-template-rows: repeat(3, 26px);
+  grid-template-columns: repeat(3, 32px);
+  grid-template-rows: repeat(3, 32px);
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-2);
   background: var(--color-bg-inset);
+  flex: none;
 }
 .anchor-btn {
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   border: 1px solid transparent;
   border-radius: var(--radius-1);
   background: var(--color-bg-inset);
   color: var(--color-text-secondary);
-  font-size: 8px;
-  font-family: var(--font-mono);
-  font-weight: 600;
+  font-size: var(--text-13);
+  line-height: 1;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -599,14 +634,15 @@ button, input, select { font: inherit; color: inherit; }
   padding: 0;
 }
 .anchor-btn:hover:not(:disabled) { background: var(--color-bg); color: var(--color-text); }
+.anchor-btn:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: -2px; }
 .anchor-btn[aria-pressed="true"] {
   background: var(--color-accent);
   color: var(--color-accent-contrast);
   border-color: var(--color-accent);
 }
-.anchor-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.anchor-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .anchor-center { display: grid; place-items: center; }
-.anchor-center > span { width: 6px; height: 6px; border: 1px solid var(--color-text-secondary); background: var(--color-bg-surface); }
+.anchor-center > span { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--color-text-secondary); background: var(--color-bg-surface); }
 
 /* Swatches */
 .swatch-palette {

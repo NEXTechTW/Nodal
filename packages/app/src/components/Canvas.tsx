@@ -816,8 +816,9 @@ export function Canvas() {
 
     if (tool === "add-station" && !effectivePan) {
       const pos = snapToGrid ? gridSnap(mapPt, map.style.gridStep) : mapPt;
+      // addStation selects the new station; keep it selected so its settings
+      // stay open instead of immediately clearing the selection.
       addStation(pos);
-      selectStation(null);
       return;
     }
 

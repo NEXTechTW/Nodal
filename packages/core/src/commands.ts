@@ -6,7 +6,7 @@
  * even for deletes and moves. Commands are plain data + apply functions,
  * which keeps them serializable and testable.
  */
-import type { MetroMap } from "./types.js";
+import type { Anchor, MapStyle, MetroMap, Vec2 } from "./types.js";
 
 export type CommandName =
   | "AddStation"
@@ -21,6 +21,12 @@ export type CommandName =
   | "DeleteLine"
   | "AddSegment"
   | "DeleteSegment"
+  | "SetLineWidth"
+  | "SetStationAnchor"
+  | "SetStationLabelOffset"
+  | "SetStationRotation"
+  | "SetMapStyle"
+  | "ReplaceMap"
   | "SetTitle";
 
 export interface Command {
@@ -31,6 +37,15 @@ export interface Command {
   apply(map: MetroMap): MetroMap;
   /** Pure function: map → reverted map. */
   revert(map: MetroMap): MetroMap;
+  /**
+   * When true, dispatching this command right after a command with the same
+   * name and label merges into that entry (keeps the first revert, uses the
+   * latest apply). Slider/color drags fire continuously and should be one
+   * undo step, not dozens.
+   */
+  coalesce?: boolean;
+  /** Extra identity for coalescing; renames/widths for different targets must not merge. */
+  coalesceKey?: string;
 }
 
 export class CommandStack {
@@ -57,7 +72,18 @@ export class CommandStack {
   /** Apply and record. Clears redo. */
   dispatch(cmd: Command): MetroMap {
     this.map = cmd.apply(this.map);
-    this.undoStack.push(cmd);
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (
+      cmd.coalesce &&
+      top &&
+      top.name === cmd.name &&
+      top.label === cmd.label &&
+      cmd.coalesceKey === top.coalesceKey
+    ) {
+      this.undoStack[this.undoStack.length - 1] = { ...cmd, revert: top.revert };
+    } else {
+      this.undoStack.push(cmd);
+    }
     this.redoStack = [];
     return this.map;
   }
@@ -126,6 +152,9 @@ export function moveStationCommand(
   return {
     name: "MoveStation",
     label: "Move station",
+    // Typing a coordinate fires per keystroke; canvas drags dispatch once.
+    coalesce: true,
+    coalesceKey: `station:${id}`,
     apply: (map) => {
       const s = map.stations[id];
       if (!s) return map;
@@ -164,6 +193,9 @@ export function renameStationCommand(
   return {
     name: "RenameStation",
     label: "Rename station",
+    // Text fields fire per keystroke; keep one undo step per editing run.
+    coalesce: true,
+    coalesceKey: `station:${id}`,
     apply: (map) => {
       const s = map.stations[id];
       if (!s) return map;
@@ -252,6 +284,8 @@ export function renameLineCommand(lineId: string, from: Record<string, string>, 
   return {
     name: "RenameLine",
     label: "Rename line",
+    coalesce: true,
+    coalesceKey: `line:${lineId}`,
     apply: (map) => {
       const line = map.lines[lineId];
       if (!line) return map;
@@ -293,6 +327,129 @@ export function deleteLineCommand(lineId: string, line: MetroMap["lines"][string
       return { ...map, lines };
     },
     revert: (map) => ({ ...map, lines: { ...map.lines, [lineId]: clone(snapshot) } }),
+  };
+}
+
+/** Patch a station's label anchor. Goes through the stack like every edit, so
+ * later commands (connect, move, ...) cannot silently drop the change. */
+export function setStationAnchorCommand(id: string, from: Anchor, to: Anchor): Command {
+  const patch = (anchor: Anchor) => (map: MetroMap): MetroMap => {
+    const s = map.stations[id];
+    if (!s) return map;
+    return { ...map, stations: { ...map.stations, [id]: { ...s, labelAnchor: anchor } } };
+  };
+  return { name: "SetStationAnchor", label: "Change label position", apply: patch(to), revert: patch(from) };
+}
+
+/** Set (or clear, when `to` is undefined) a station's manual label offset. */
+export function setStationLabelOffsetCommand(id: string, from: Vec2 | undefined, to: Vec2 | undefined): Command {
+  const patch = (offset: Vec2 | undefined) => (map: MetroMap): MetroMap => {
+    const s = map.stations[id];
+    if (!s) return map;
+    const next = { ...s };
+    if (offset) next.labelOffset = { ...offset };
+    else delete next.labelOffset;
+    return { ...map, stations: { ...map.stations, [id]: next } };
+  };
+  return {
+    name: "SetStationLabelOffset",
+    label: "Nudge label",
+    coalesce: true,
+    coalesceKey: `station:${id}`,
+    apply: patch(to),
+    revert: patch(from),
+  };
+}
+
+/** Set a station rotation; reverting to `undefined` removes the field again. */
+export function setStationRotationCommand(id: string, from: number | undefined, to: number): Command {
+  const patch = (deg: number | undefined) => (map: MetroMap): MetroMap => {
+    const s = map.stations[id];
+    if (!s) return map;
+    const next = { ...s };
+    if (deg === undefined) delete next.rotation;
+    else next.rotation = deg;
+    return { ...map, stations: { ...map.stations, [id]: next } };
+  };
+  return { name: "SetStationRotation", label: "Rotate station", coalesce: true, coalesceKey: `station:${id}`, apply: patch(to), revert: patch(from) };
+}
+
+export interface LabelPlacementSnapshot {
+  anchor: Anchor;
+  offset?: Vec2;
+}
+
+/** Reset a station's label anchor to N and clear its manual offset, as one undo step. */
+export function resetStationLabelPlacementCommand(id: string, from: LabelPlacementSnapshot): Command {
+  const applyTo = (target: LabelPlacementSnapshot) => (map: MetroMap): MetroMap => {
+    const s = map.stations[id];
+    if (!s) return map;
+    const next = { ...s, labelAnchor: target.anchor };
+    if (target.offset) next.labelOffset = { ...target.offset };
+    else delete next.labelOffset;
+    return { ...map, stations: { ...map.stations, [id]: next } };
+  };
+  return {
+    name: "SetStationAnchor",
+    label: "Reset label position",
+    apply: applyTo({ anchor: "N" }),
+    revert: applyTo(from),
+  };
+}
+
+/** Set every station's label anchor at once; `from` restores each station's own anchor. */
+export function setAllStationAnchorsCommand(from: Record<string, Anchor>, to: Anchor): Command {
+  const snapshot = clone(from);
+  const patchAll = (anchorOf: (id: string) => Anchor | undefined) => (map: MetroMap): MetroMap => {
+    const stations: MetroMap["stations"] = {};
+    for (const [id, s] of Object.entries(map.stations)) {
+      const anchor = anchorOf(id);
+      stations[id] = anchor ? { ...s, labelAnchor: anchor } : s;
+    }
+    return { ...map, stations };
+  };
+  return {
+    name: "SetStationAnchor",
+    label: "Change label position for all stations",
+    apply: patchAll(() => to),
+    revert: patchAll((id) => snapshot[id]),
+  };
+}
+
+/** Patch map style fields (fonts, colors, sizes). Coalesces during slider drags. */
+export function setMapStyleCommand(
+  label: string,
+  from: Partial<MapStyle>,
+  to: Partial<MapStyle>,
+): Command {
+  const fromSnap = clone(from) as Partial<MapStyle>;
+  const toSnap = clone(to) as Partial<MapStyle>;
+  const patch = (p: Partial<MapStyle>) => (map: MetroMap): MetroMap => ({
+    ...map,
+    style: { ...map.style, ...clone(p) },
+  });
+  return { name: "SetMapStyle", label, coalesce: true, coalesceKey: label, apply: patch(toSnap), revert: patch(fromSnap) };
+}
+
+/** Change a line's stroke width. Coalesces while the width slider is dragged. */
+export function setLineWidthCommand(lineId: string, from: number, to: number): Command {
+  const patch = (width: number) => (map: MetroMap): MetroMap => {
+    const line = map.lines[lineId];
+    if (!line) return map;
+    return { ...map, lines: { ...map.lines, [lineId]: { ...line, width } } };
+  };
+  return { name: "SetLineWidth", label: "Change line width", coalesce: true, coalesceKey: `line:${lineId}`, apply: patch(to), revert: patch(from) };
+}
+
+/** Whole-map snapshot command for bulk edits (templates, paste style, label auto-arrange). */
+export function replaceMapCommand(label: string, before: MetroMap, after: MetroMap): Command {
+  const beforeSnap = clone(before);
+  const afterSnap = clone(after);
+  return {
+    name: "ReplaceMap",
+    label,
+    apply: () => clone(afterSnap),
+    revert: () => clone(beforeSnap),
   };
 }
 

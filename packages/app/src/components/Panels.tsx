@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { displayName, type Anchor, type StationKind } from "@nodal/core";
+import { displayName, type Anchor, type Station, type StationKind } from "@nodal/core";
 import { t } from "../i18n.js";
 import { TRANSIT_PALETTE } from "../palette.js";
 import { useEditor } from "../store/useEditor.js";
@@ -24,7 +24,9 @@ import {
   TrashIcon,
 } from "./Icons.js";
 
-/** Collapsible section. */
+/** Collapsible section. Open state lives in the editor store (keyed by title)
+ * so sections inside selection-conditional blocks keep their state when the
+ * selection changes or stations are connected. */
 function CollapsibleSection({
   title,
   children,
@@ -34,13 +36,15 @@ function CollapsibleSection({
   children: React.ReactNode;
   defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const stored = useEditor((s) => s.openSections[title]);
+  const setSectionOpen = useEditor((s) => s.setSectionOpen);
+  const open = stored ?? defaultOpen;
   return (
     <div className={`panel-section${open ? "" : " collapsed"}`}>
       <button
         type="button"
         className="panel-section-header"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setSectionOpen(title, !open)}
         aria-expanded={open}
       >
         <span>{title}</span>
@@ -48,6 +52,41 @@ function CollapsibleSection({
       </button>
       {open && <div className="panel-section-body">{children}</div>}
     </div>
+  );
+}
+
+/**
+ * Number input that keeps the user's draft while typing. A plain controlled
+ * input bound to a parsed number snaps "-" or "" back to 0, which made
+ * negative station coordinates / label nudges hard to type.
+ */
+function NumberField({
+  value,
+  onCommit,
+  ariaLabel,
+  step = 1,
+}: {
+  value: number;
+  onCommit: (v: number) => void;
+  ariaLabel: string;
+  step?: number;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? String(Math.round(value));
+  return (
+    <input
+      type="number"
+      className="prop-input"
+      aria-label={ariaLabel}
+      step={step}
+      value={shown}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = Number(e.target.value);
+        if (e.target.value.trim() !== "" && Number.isFinite(n)) onCommit(n);
+      }}
+      onBlur={() => setDraft(null)}
+    />
   );
 }
 
@@ -63,7 +102,8 @@ function PropRow({ label, children }: { label: string; children: React.ReactNode
 
 /** Left Docked Panel: Lines & History Tabs */
 export function LinesPanel() {
-  const [tab, setTab] = useState<"lines" | "history">("lines");
+  const tab = useEditor((s) => s.linesPanelTab);
+  const setTab = useEditor((s) => s.setLinesPanelTab);
   const map = useEditor((s) => s.map);
   const stack = useEditor((s) => s.stack);
   const activeLineId = useEditor((s) => s.activeLineId);
@@ -266,16 +306,46 @@ const ANCHOR_MATRIX: (Anchor | null)[][] = [
   ["SW", "S", "SE"],
 ];
 
+/** Arrow rotation (deg) per anchor: the base arrow points up (N). */
+const ANCHOR_ROTATION: Record<Anchor, number> = {
+  N: 0,
+  NE: 45,
+  E: 90,
+  SE: 135,
+  S: 180,
+  SW: 225,
+  W: 270,
+  NW: 315,
+};
+
+const ANCHOR_KEYS: Record<Anchor, string> = {
+  N: "AnchorNorth",
+  NE: "AnchorNorthEast",
+  E: "AnchorEast",
+  SE: "AnchorSouthEast",
+  S: "AnchorSouth",
+  SW: "AnchorSouthWest",
+  W: "AnchorWest",
+  NW: "AnchorNorthWest",
+};
+
+function anchorName(anchor: Anchor, lang: import("../i18n.js").UiLang): string {
+  return t(lang, ANCHOR_KEYS[anchor]);
+}
+
 /** Right Docked Panel: Properties, Map Appearance, Alignment */
 export function PropertiesPanel() {
   const [markEditor, setMarkEditor] = useState<{ symbolId?: string | undefined } | null>(null);
-  const [tab, setTab] = useState<"props" | "map" | "align">("props");
+  const tab = useEditor((s) => s.propertiesTab);
+  const setTab = useEditor((s) => s.setPropertiesTab);
   const map = useEditor((s) => s.map);
   const selectedStationId = useEditor((s) => s.selectedStationId);
   const selectedLineId = useEditor((s) => s.selectedLineId);
   const renameStation = useEditor((s) => s.renameStation);
   const setStationKind = useEditor((s) => s.setStationKind);
   const setStationAnchor = useEditor((s) => s.setStationAnchor);
+  const resetStationLabelPlacement = useEditor((s) => s.resetStationLabelPlacement);
+  const applyAnchorToAllStations = useEditor((s) => s.applyAnchorToAllStations);
   const setStationPosition = useEditor((s) => s.setStationPosition);
   const setStationRotation = useEditor((s) => s.setStationRotation);
   const setStationLabelOffset = useEditor((s) => s.setStationLabelOffset);
@@ -287,6 +357,7 @@ export function PropertiesPanel() {
   const setLineStyle = useEditor((s) => s.setLineStyle);
   const setLineWidth = useEditor((s) => s.setLineWidth);
   const deleteLine = useEditor((s) => s.deleteLine);
+  const duplicateLine = useEditor((s) => s.duplicateLine);
 
   const setMapBackground = useEditor((s) => s.setMapBackground);
   const setFontSize = useEditor((s) => s.setFontSize);
@@ -321,6 +392,12 @@ export function PropertiesPanel() {
     { value: "interchange", label: tr("InterchangeRing") },
     { value: "terminus", label: tr("TerminusSquare") },
   ];
+
+  const nudgeLabel = (st: Station, dx: number, dy: number) =>
+    setStationLabelOffset(st.id, {
+      x: (st.labelOffset?.x ?? 0) + dx,
+      y: (st.labelOffset?.y ?? 0) + dy,
+    });
 
   const station = selectedStationId ? map.stations[selectedStationId] : undefined;
   const line = selectedLineId ? map.lines[selectedLineId] : undefined;
@@ -435,23 +512,19 @@ export function PropertiesPanel() {
                 <CollapsibleSection title={tr("TransformPosition")} defaultOpen={true}>
                   <div className="station-coordinate-fields">
                     <PropRow label="X">
-                      <input
-                        type="number"
-                        className="prop-input"
-                        aria-label="X"
+                      <NumberField
+                        ariaLabel="X"
                         step={10}
-                        value={Math.round(station.position.x)}
-                        onChange={(e) => setStationPosition(station.id, { x: Number(e.target.value) || 0, y: station.position.y })}
+                        value={station.position.x}
+                        onCommit={(x) => setStationPosition(station.id, { x, y: station.position.y })}
                       />
                     </PropRow>
                     <PropRow label="Y">
-                      <input
-                        type="number"
-                        className="prop-input"
-                        aria-label="Y"
+                      <NumberField
+                        ariaLabel="Y"
                         step={10}
-                        value={Math.round(station.position.y)}
-                        onChange={(e) => setStationPosition(station.id, { x: station.position.x, y: Number(e.target.value) || 0 })}
+                        value={station.position.y}
+                        onCommit={(y) => setStationPosition(station.id, { x: station.position.x, y })}
                       />
                     </PropRow>
                   </div>
@@ -469,6 +542,7 @@ export function PropertiesPanel() {
                     <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 34, textAlign: "right" }}>
                       {station.rotation ?? 0}°
                     </span>
+                    <button type="button" className="btn btn-tool btn-sm" title={tr("Reset")} onClick={() => setStationRotation(station.id, 0)}>{tr("Reset")}</button>
                   </PropRow>
 
                   <div style={{ marginTop: 8, display: "flex", gap: 6 }}>
@@ -514,8 +588,7 @@ export function PropertiesPanel() {
                 </CollapsibleSection>
 
                 <CollapsibleSection title={tr("LabelPlacement")} defaultOpen={true}>
-                  <div className="station-anchor-row">
-                    <span className="prop-label">{tr("Anchor")}</span>
+                  <div className="label-placement">
                     <div className="anchor-grid" role="group" aria-label={tr("Anchor")}>
                       {ANCHOR_MATRIX.map((row, rIdx) =>
                         row.map((cell, cIdx) => cell ? (
@@ -524,11 +597,11 @@ export function PropertiesPanel() {
                             type="button"
                             className="anchor-btn"
                             aria-pressed={cell === station.labelAnchor}
-                            aria-label={`${tr("Anchor")} ${cell}`}
+                            aria-label={`${tr("Anchor")}: ${anchorName(cell, uiLang)}`}
                             onClick={() => setStationAnchor(station.id, cell)}
-                            title={`${tr("Anchor")} ${cell}`}
+                            title={`${tr("Anchor")}: ${anchorName(cell, uiLang)}`}
                           >
-                            <svg viewBox="0 0 16 16" aria-hidden="true" style={{ transform: `rotate(${Math.atan2(rIdx - 1, cIdx - 1) * 180 / Math.PI + 90}deg)` }}>
+                            <svg viewBox="0 0 16 16" aria-hidden="true" style={{ transform: `rotate(${ANCHOR_ROTATION[cell] ?? 0}deg)` }}>
                               <path d="M8 12V4M4.5 7.5 8 4l3.5 3.5" />
                             </svg>
                           </button>
@@ -537,27 +610,58 @@ export function PropertiesPanel() {
                         ))
                       )}
                     </div>
+                    <div className="label-placement-info">
+                      <div className="anchor-current">
+                        <span className="prop-label-inline">{tr("Anchor")}</span>
+                        <strong>{anchorName(station.labelAnchor, uiLang)}</strong>
+                        <span className="anchor-code">{station.labelAnchor}</span>
+                      </div>
+                      <div className="nudge-pad" role="group" aria-label={tr("NudgeLabel")}>
+                        <span className="prop-label-inline">{tr("NudgeLabel")}</span>
+                        <div className="nudge-pad-btns">
+                          <button type="button" className="anchor-btn nudge-btn" aria-label={`${tr("NudgeX")} -10`} title={`${tr("NudgeX")} -10`} onClick={() => nudgeLabel(station, -10, 0)}>&larr;</button>
+                          <button type="button" className="anchor-btn nudge-btn" aria-label={`${tr("NudgeY")} -10`} title={`${tr("NudgeY")} -10`} onClick={() => nudgeLabel(station, 0, -10)}>&uarr;</button>
+                          <button type="button" className="anchor-btn nudge-btn" aria-label={`${tr("NudgeY")} +10`} title={`${tr("NudgeY")} +10`} onClick={() => nudgeLabel(station, 0, 10)}>&darr;</button>
+                          <button type="button" className="anchor-btn nudge-btn" aria-label={`${tr("NudgeX")} +10`} title={`${tr("NudgeX")} +10`} onClick={() => nudgeLabel(station, 10, 0)}>&rarr;</button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="station-coordinate-fields">
                     <PropRow label={tr("NudgeX")}>
-                      <input
-                        type="number"
-                        className="prop-input"
-                        aria-label={tr("NudgeX")}
+                      <NumberField
+                        ariaLabel={tr("NudgeX")}
                         value={station.labelOffset?.x ?? 0}
-                        onChange={(e) => setStationLabelOffset(station.id, { x: Number(e.target.value) || 0, y: station.labelOffset?.y ?? 0 })}
+                        onCommit={(x) => setStationLabelOffset(station.id, { x, y: station.labelOffset?.y ?? 0 })}
                       />
                     </PropRow>
                     <PropRow label={tr("NudgeY")}>
-                      <input
-                        type="number"
-                        className="prop-input"
-                        aria-label={tr("NudgeY")}
+                      <NumberField
+                        ariaLabel={tr("NudgeY")}
                         value={station.labelOffset?.y ?? 0}
-                        onChange={(e) => setStationLabelOffset(station.id, { x: station.labelOffset?.x ?? 0, y: Number(e.target.value) || 0 })}
+                        onCommit={(y) => setStationLabelOffset(station.id, { x: station.labelOffset?.x ?? 0, y })}
                       />
                     </PropRow>
+                  </div>
+
+                  <div className="label-placement-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-tool"
+                      disabled={station.labelAnchor === "N" && !station.labelOffset}
+                      onClick={() => resetStationLabelPlacement(station.id)}
+                    >
+                      {tr("ResetLabelPlacement")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-tool"
+                      onClick={() => applyAnchorToAllStations(station.labelAnchor)}
+                      title={tr("ApplyAnchorToAllHint")}
+                    >
+                      {tr("ApplyAnchorToAll")}
+                    </button>
                   </div>
                 </CollapsibleSection>
               </>
@@ -632,11 +736,19 @@ export function PropertiesPanel() {
                     </span>
                   </PropRow>
 
-                  <div style={{ marginTop: 10 }}>
+                  <div style={{ marginTop: 10, display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={() => duplicateLine(line.id)}
+                    >
+                      <DuplicateIcon /> {tr("Duplicate")}
+                    </button>
                     <button
                       type="button"
                       className="btn btn-danger btn-sm"
-                      style={{ width: "100%" }}
+                      style={{ flex: 1 }}
                       onClick={() => deleteLine(line.id)}
                     >
                       <TrashIcon /> {tr("DeleteLine")}
@@ -769,6 +881,7 @@ export function PropertiesPanel() {
                 <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 28, textAlign: "right" }}>
                   {cornerRadius}px
                 </span>
+                <button type="button" className="btn btn-tool btn-sm" title={tr("Reset")} onClick={() => setCornerRadius(map.style.cornerRadius ?? 18)}>{tr("Reset")}</button>
               </PropRow>
             </CollapsibleSection>
 
