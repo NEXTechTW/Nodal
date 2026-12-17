@@ -4,7 +4,7 @@
 
 A browser-based editor for drawing schematic transit maps. You place stations, drag to connect them into lines, adjust labels, and export the result.
 
-Maps are saved as JSON, so a map can live in git next to your code. Import also accepts AARC files.
+Maps are saved as JSON, so a map can live in git next to your code. Import also accepts [AARC](https://github.com/Aurouscia/aarc) files.
 
 MIT licensed. The same editor also runs as a desktop app built with Tauri 2.
 
@@ -105,7 +105,7 @@ MIT. See `LICENSE`.
 
 Nodal 是一個瀏覽器裡的鐵路路線圖編輯器。你放車站、把車站連成路線、調整標籤，然後匯出成品。
 
-地圖存成 JSON，所以可以跟程式碼一起放進 git 版控。匯入也支援 AARC 檔案。
+地圖存成 JSON，所以可以跟程式碼一起放進 git 版控。匯入也支援 [AARC](https://github.com/Aurouscia/aarc) 檔案。
 
 採用 MIT 授權。同一個編輯器也提供 Tauri 2 打包的桌面版應用程式。
 
