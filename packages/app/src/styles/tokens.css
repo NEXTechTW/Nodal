@@ -86,7 +86,7 @@
   --menubar-h: 34px;
   --toolbar-h: 46px;
   --statusbar-h: 28px;
-  --panel-w: 250px;
+  --panel-w: 272px;
   --dock-w: 40px;
   --panel-tab-h: 38px;
   --button-h: 28px;
@@ -420,7 +420,7 @@
   --font-sans: "Space Grotesk", Inter, sans-serif;
   --radius-1: 2px; --radius-2: 3px; --radius-3: 4px; --radius-4: 6px;
   --space-1: 3px; --space-2: 6px; --space-3: 9px; --space-4: 12px; --space-5: 16px; --space-6: 20px;
-  --panel-w: 230px; --dock-w: 36px;
+  --panel-w: 246px; --dock-w: 36px;
   --menubar-h: 26px; --toolbar-h: 32px; --statusbar-h: 22px; --panel-tab-h: 28px;
   --button-h: 24px; --button-h-sm: 20px; --input-h: 22px;
   --text-10: 0.5625rem; --text-11: 0.625rem; --text-12: 0.6875rem; --text-13: 0.75rem; --text-14: 0.8125rem; --text-16: 0.9375rem;
@@ -490,7 +490,7 @@
 :root[data-theme="mint"] {
   --font-sans: Manrope, Inter, sans-serif;
   --radius-1: 3px; --radius-2: 6px; --radius-3: 8px; --radius-4: 10px;
-  --panel-w: 240px; --dock-w: 38px;
+  --panel-w: 252px; --dock-w: 38px;
 }
 
 :root[data-theme="sky"] {

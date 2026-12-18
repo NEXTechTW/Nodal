@@ -392,13 +392,15 @@ button, input, select { font: inherit; color: inherit; }
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 0 4px;
+  gap: 3px;
+  padding: 0 2px;
   white-space: nowrap;
   overflow: hidden;
   transition: color var(--dur-fast);
 }
 .panel-tab > svg {
+  width: 14px;
+  height: 14px;
   flex: 0 0 auto;
 }
 .panel-tab-label {

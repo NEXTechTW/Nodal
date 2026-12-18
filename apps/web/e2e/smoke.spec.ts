@@ -13,10 +13,18 @@ test("panel tabs keep labels on one line", async ({ page }) => {
   await page.goto("/");
   const labels = page.locator(".panel-tab-label");
   await expect(labels).toHaveCount(5);
-  const clipped = await labels.evaluateAll((els) =>
-    els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
-  );
-  expect(clipped).toEqual([]);
+  // Measure with the real webfonts, not the fallback font: on slow networks
+  // (CI) the fallback font is wider and can report false clipping.
+  await page.evaluate(async () => {
+    await Promise.all([document.fonts.load('600 11px Inter'), document.fonts.ready]);
+  });
+  await expect
+    .poll(() =>
+      labels.evaluateAll((els) =>
+        els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent),
+      ),
+    )
+    .toEqual([]);
 });
 
 test("loading the example shows stations without console errors", async ({ page }) => {
