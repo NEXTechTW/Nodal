@@ -29,6 +29,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # tauri::generate_context!() needs apps/web/dist to exist, and dist is
+      # gitignored, so build the frontend before cargo check.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @nodal/web build
       - name: Tauri prerequisites (Linux)
         run: |
           sudo apt-get update
