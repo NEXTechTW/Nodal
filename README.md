@@ -5,7 +5,7 @@
 Nodal is a free editor for drawing metro and train line maps in your browser.
 You click to add stations, drag to connect them, and real lines appear.
 
-![Demo](docs/demo.gif)
+![Demo](.github/screen.png)
 
 - **English** (this section)
 - [繁體中文](#繁體中文)
