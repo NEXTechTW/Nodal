@@ -498,6 +498,12 @@ export function PropertiesPanel() {
   const map = useEditor((s) => s.map);
   const selectedStationId = useEditor((s) => s.selectedStationId);
   const selectedLineId = useEditor((s) => s.selectedLineId);
+  const selectedLabelId = useEditor((s) => s.selectedLabelId);
+  const updateLabelText = useEditor((s) => s.updateLabelText);
+  const updateLabelStyle = useEditor((s) => s.updateLabelStyle);
+  const moveLabel = useEditor((s) => s.moveLabel);
+  const duplicateLabel = useEditor((s) => s.duplicateLabel);
+  const deleteSelectedLabel = useEditor((s) => s.deleteSelectedLabel);
   const renameStation = useEditor((s) => s.renameStation);
   const setStationKind = useEditor((s) => s.setStationKind);
   const setStationAnchor = useEditor((s) => s.setStationAnchor);
@@ -558,6 +564,7 @@ export function PropertiesPanel() {
 
   const station = selectedStationId ? map.stations[selectedStationId] : undefined;
   const line = selectedLineId ? map.lines[selectedLineId] : undefined;
+  const label = selectedLabelId ? map.labels[selectedLabelId] : undefined;
 
   return (
     <aside className="right-panel" aria-label="Properties and Appearance">
@@ -909,7 +916,427 @@ export function PropertiesPanel() {
               </>
             )}
 
-            {!station && !line && (
+            {label && (() => {
+              const st = label.style ?? {};
+              const rawText = displayName(label.text, "", map.style.labelLanguage);
+              const fs = st.fontSize ?? map.style.fontSize;
+              const ff = st.fontFamily ?? map.style.fontFamily ?? "Noto Sans, sans-serif";
+              const fw = st.fontWeight ?? map.style.fontWeight ?? 500;
+              const color = st.color ?? map.style.labelColor ?? "#000000";
+              const opacity = st.opacity ?? 1;
+              const rotation = st.rotation ?? 0;
+              const lineHeight = st.lineHeight ?? 1.2;
+              const letterSpacing = st.letterSpacing ?? 0;
+              const textAlign = st.textAlign ?? "middle";
+              const hasBg = Boolean(st.backgroundColor);
+              return (
+                <>
+                  <CollapsibleSection sectionId="label-content" title="Text Content" defaultOpen={true}>
+                    <textarea
+                      id="nodal-label-text-input"
+                      className="prop-input"
+                      rows={3}
+                      value={rawText}
+                      onChange={(e) => updateLabelText(label.id, e.target.value)}
+                      placeholder="Enter text (multi-line supported)"
+                      style={{ width: "100%", height: "auto", padding: "6px 8px", resize: "vertical", fontFamily: "inherit" }}
+                    />
+                    <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
+                      {(
+                        [
+                          { val: "start", label: "Left", icon: <AlignLeftIcon /> },
+                          { val: "middle", label: "Center", icon: <AlignCenterIcon /> },
+                          { val: "end", label: "Right", icon: <AlignRightIcon /> },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          className={`btn btn-sm ${textAlign === opt.val ? "btn-primary" : "btn-tool"}`}
+                          style={{ flex: 1, justifyContent: "center" }}
+                          onClick={() => updateLabelStyle(label.id, { textAlign: opt.val })}
+                          aria-pressed={textAlign === opt.val}
+                          title={`Align ${opt.label}`}
+                        >
+                          {opt.icon}
+                        </button>
+                      ))}
+                    </div>
+                  </CollapsibleSection>
+
+                  <CollapsibleSection sectionId="label-typography" title="Typography" defaultOpen={true}>
+                    <PropRow label={tr("Font")}>
+                      <select
+                        className="prop-input"
+                        value={ff}
+                        onChange={(e) => updateLabelStyle(label.id, { fontFamily: e.target.value })}
+                      >
+                        <option value="Noto Sans, sans-serif">Noto Sans</option>
+                        <option value="'Noto Sans TC', 'Noto Sans', sans-serif">Noto Sans TC</option>
+                        <option value="'Noto Sans SC', sans-serif">Noto Sans SC</option>
+                        <option value="'Noto Sans JP', sans-serif">Noto Sans JP</option>
+                        <option value="'Noto Serif SC', serif">Noto Serif SC</option>
+                        <option value="Inter, system-ui, sans-serif">Inter</option>
+                        <option value="Roboto, sans-serif">Roboto</option>
+                        <option value="'Open Sans', sans-serif">Open Sans</option>
+                        <option value="Lato, sans-serif">Lato</option>
+                        <option value="Montserrat, sans-serif">Montserrat</option>
+                        <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans</option>
+                        <option value="'Space Grotesk', sans-serif">Space Grotesk</option>
+                        <option value="'IBM Plex Sans', sans-serif">IBM Plex Sans</option>
+                        <option value="'IBM Plex Mono', monospace">IBM Plex Mono</option>
+                        <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+                        <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
+                        <option value="Oswald, sans-serif">Oswald</option>
+                        <option value="Anton, sans-serif">Anton</option>
+                        <option value="Poppins, sans-serif">Poppins</option>
+                        <option value="Raleway, sans-serif">Raleway</option>
+                        <option value="Manrope, sans-serif">Manrope</option>
+                        <option value="Merriweather, serif">Merriweather</option>
+                        <option value="'Playfair Display', serif">Playfair Display</option>
+                        <option value="Georgia, serif">Georgia</option>
+                        <option value="system-ui, sans-serif">System</option>
+                      </select>
+                    </PropRow>
+
+                    <PropRow label={tr("FontSize")}>
+                      <input
+                        type="range"
+                        min={6}
+                        max={96}
+                        step={1}
+                        className="prop-slider"
+                        value={fs}
+                        onChange={(e) => updateLabelStyle(label.id, { fontSize: Number(e.target.value) })}
+                      />
+                      <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 34, textAlign: "right" }}>
+                        {fs}px
+                      </span>
+                    </PropRow>
+
+                    <PropRow label={tr("Weight")}>
+                      <select
+                        className="prop-input"
+                        value={String(fw)}
+                        onChange={(e) => updateLabelStyle(label.id, { fontWeight: Number(e.target.value) })}
+                      >
+                        <option value="300">Light (300)</option>
+                        <option value="400">Normal (400)</option>
+                        <option value="500">Medium (500)</option>
+                        <option value="600">Semi-bold (600)</option>
+                        <option value="700">Bold (700)</option>
+                        <option value="800">Extra-bold (800)</option>
+                        <option value="900">Black (900)</option>
+                      </select>
+                    </PropRow>
+
+                    <PropRow label={tr("FontStyle")}>
+                      <select
+                        className="prop-input"
+                        value={st.fontStyle ?? "normal"}
+                        onChange={(e) => updateLabelStyle(label.id, { fontStyle: e.target.value as "normal" | "italic" })}
+                      >
+                        <option value="normal">Normal</option>
+                        <option value="italic">Italic</option>
+                      </select>
+                    </PropRow>
+
+                    <PropRow label="Decor">
+                      <select
+                        className="prop-input"
+                        value={st.textDecoration ?? "none"}
+                        onChange={(e) =>
+                          updateLabelStyle(label.id, { textDecoration: e.target.value as "none" | "underline" | "line-through" })
+                        }
+                      >
+                        <option value="none">None</option>
+                        <option value="underline">Underline</option>
+                        <option value="line-through">Strikethrough</option>
+                      </select>
+                    </PropRow>
+
+                    <PropRow label={tr("Case")}>
+                      <select
+                        className="prop-input"
+                        value={st.textTransform ?? "none"}
+                        onChange={(e) =>
+                          updateLabelStyle(label.id, { textTransform: e.target.value as "none" | "uppercase" | "lowercase" })
+                        }
+                      >
+                        <option value="none">None</option>
+                        <option value="uppercase">UPPERCASE</option>
+                        <option value="lowercase">lowercase</option>
+                      </select>
+                    </PropRow>
+
+                    <PropRow label={tr("Tracking")}>
+                      <input
+                        type="range"
+                        min={-2}
+                        max={16}
+                        step={0.5}
+                        className="prop-slider"
+                        value={letterSpacing}
+                        onChange={(e) => updateLabelStyle(label.id, { letterSpacing: Number(e.target.value) })}
+                      />
+                      <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 34, textAlign: "right" }}>
+                        {letterSpacing}
+                      </span>
+                    </PropRow>
+
+                    <PropRow label="Line H">
+                      <input
+                        type="range"
+                        min={0.8}
+                        max={2.4}
+                        step={0.05}
+                        className="prop-slider"
+                        value={lineHeight}
+                        onChange={(e) => updateLabelStyle(label.id, { lineHeight: Number(e.target.value) })}
+                      />
+                      <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 34, textAlign: "right" }}>
+                        {lineHeight.toFixed(2)}
+                      </span>
+                    </PropRow>
+                  </CollapsibleSection>
+
+                  <CollapsibleSection sectionId="label-color" title="Color & Outline" defaultOpen={true}>
+                    <PropRow label={tr("TextColor")}>
+                      <input
+                        type="color"
+                        value={color}
+                        onChange={(e) => updateLabelStyle(label.id, { color: e.target.value })}
+                        style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
+                      />
+                      <HexField value={color} ariaLabel={tr("TextColor")} onCommit={(c) => updateLabelStyle(label.id, { color: c })} />
+                    </PropRow>
+
+                    <PropRow label="Opacity">
+                      <input
+                        type="range"
+                        min={0.05}
+                        max={1}
+                        step={0.05}
+                        className="prop-slider"
+                        value={opacity}
+                        onChange={(e) => updateLabelStyle(label.id, { opacity: Number(e.target.value) })}
+                      />
+                      <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 34, textAlign: "right" }}>
+                        {Math.round(opacity * 100)}%
+                      </span>
+                    </PropRow>
+
+                    <PropRow label="Outline">
+                      <input
+                        type="color"
+                        value={st.strokeColor ?? "#ffffff"}
+                        onChange={(e) =>
+                          updateLabelStyle(label.id, { strokeColor: e.target.value, strokeWidth: st.strokeWidth || 3 })
+                        }
+                        style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
+                      />
+                      <input
+                        type="range"
+                        min={0}
+                        max={12}
+                        step={0.5}
+                        className="prop-slider"
+                        value={st.strokeWidth ?? 0}
+                        onChange={(e) => {
+                          const w = Number(e.target.value);
+                          updateLabelStyle(label.id, {
+                            strokeWidth: w,
+                            strokeColor: w > 0 ? st.strokeColor ?? "#ffffff" : undefined,
+                          });
+                        }}
+                      />
+                      <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 26, textAlign: "right" }}>
+                        {st.strokeWidth ?? 0}
+                      </span>
+                    </PropRow>
+                  </CollapsibleSection>
+
+                  <CollapsibleSection sectionId="label-bg" title="Background Box" defaultOpen={false}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-12)", marginBottom: 8, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={hasBg}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            updateLabelStyle(label.id, {
+                              backgroundColor: st.backgroundColor ?? "#1473e6",
+                              backgroundOpacity: st.backgroundOpacity ?? 1,
+                              paddingX: st.paddingX ?? 10,
+                              paddingY: st.paddingY ?? 4,
+                              borderRadius: st.borderRadius ?? 6,
+                              color: st.color ?? "#ffffff",
+                            });
+                          } else {
+                            updateLabelStyle(label.id, {
+                              backgroundColor: undefined,
+                              borderColor: undefined,
+                              borderWidth: undefined,
+                            });
+                          }
+                        }}
+                      />
+                      <span>Enable background pill / box</span>
+                    </label>
+
+                    {hasBg && (
+                      <>
+                        <PropRow label="Fill">
+                          <input
+                            type="color"
+                            value={st.backgroundColor ?? "#1473e6"}
+                            onChange={(e) => updateLabelStyle(label.id, { backgroundColor: e.target.value })}
+                            style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
+                          />
+                          <HexField
+                            value={st.backgroundColor ?? "#1473e6"}
+                            ariaLabel="Background color"
+                            onCommit={(c) => updateLabelStyle(label.id, { backgroundColor: c })}
+                          />
+                        </PropRow>
+
+                        <PropRow label="BG Opac">
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            className="prop-slider"
+                            value={st.backgroundOpacity ?? 1}
+                            onChange={(e) => updateLabelStyle(label.id, { backgroundOpacity: Number(e.target.value) })}
+                          />
+                          <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 34, textAlign: "right" }}>
+                            {Math.round((st.backgroundOpacity ?? 1) * 100)}%
+                          </span>
+                        </PropRow>
+
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                          <PropRow label="Pad X">
+                            <NumberField
+                              ariaLabel="Padding X"
+                              value={st.paddingX ?? 8}
+                              onCommit={(n) => updateLabelStyle(label.id, { paddingX: Math.max(0, n) })}
+                            />
+                          </PropRow>
+                          <PropRow label="Pad Y">
+                            <NumberField
+                              ariaLabel="Padding Y"
+                              value={st.paddingY ?? 4}
+                              onCommit={(n) => updateLabelStyle(label.id, { paddingY: Math.max(0, n) })}
+                            />
+                          </PropRow>
+                        </div>
+
+                        <PropRow label="Radius">
+                          <input
+                            type="range"
+                            min={0}
+                            max={32}
+                            step={1}
+                            className="prop-slider"
+                            value={st.borderRadius ?? 6}
+                            onChange={(e) => updateLabelStyle(label.id, { borderRadius: Number(e.target.value) })}
+                          />
+                          <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 28, textAlign: "right" }}>
+                            {st.borderRadius ?? 6}
+                          </span>
+                        </PropRow>
+
+                        <PropRow label="Border">
+                          <input
+                            type="color"
+                            value={st.borderColor ?? "#000000"}
+                            onChange={(e) =>
+                              updateLabelStyle(label.id, { borderColor: e.target.value, borderWidth: st.borderWidth || 1.5 })
+                            }
+                            style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
+                          />
+                          <input
+                            type="range"
+                            min={0}
+                            max={8}
+                            step={0.5}
+                            className="prop-slider"
+                            value={st.borderWidth ?? 0}
+                            onChange={(e) => {
+                              const w = Number(e.target.value);
+                              updateLabelStyle(label.id, {
+                                borderWidth: w,
+                                borderColor: w > 0 ? st.borderColor ?? "#000000" : undefined,
+                              });
+                            }}
+                          />
+                          <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 26, textAlign: "right" }}>
+                            {st.borderWidth ?? 0}
+                          </span>
+                        </PropRow>
+                      </>
+                    )}
+                  </CollapsibleSection>
+
+                  <CollapsibleSection sectionId="label-transform" title={tr("TransformPosition")} defaultOpen={true}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 4 }}>
+                      <PropRow label="X">
+                        <NumberField
+                          step={5}
+                          ariaLabel="Text X"
+                          value={Math.round(label.position.x)}
+                          onCommit={(x) => moveLabel(label.id, { x, y: label.position.y })}
+                        />
+                      </PropRow>
+                      <PropRow label="Y">
+                        <NumberField
+                          step={5}
+                          ariaLabel="Text Y"
+                          value={Math.round(label.position.y)}
+                          onCommit={(y) => moveLabel(label.id, { x: label.position.x, y })}
+                        />
+                      </PropRow>
+                    </div>
+
+                    <PropRow label={tr("Rotate")}>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={5}
+                        className="prop-slider"
+                        value={rotation}
+                        onChange={(e) => updateLabelStyle(label.id, { rotation: Number(e.target.value) })}
+                      />
+                      <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 38, textAlign: "right" }}>
+                        {rotation}°
+                      </span>
+                    </PropRow>
+
+                    <div style={{ marginTop: 8, display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ flex: 1 }}
+                        onClick={() => duplicateLabel(label.id)}
+                      >
+                        <DuplicateIcon /> {tr("Duplicate")} (Ctrl+D)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        aria-label={tr("Delete")}
+                        onClick={deleteSelectedLabel}
+                      >
+                        <TrashIcon />
+                      </button>
+                    </div>
+                  </CollapsibleSection>
+                </>
+              );
+            })()}
+
+            {!station && !line && !label && (
               <div style={{ padding: "16px 12px", textAlign: "center" }}>
                 <p style={{ margin: "0 0 8px", fontSize: "var(--text-13)", fontWeight: 600 }}>
                   {tr("NoSelectionTitle")}

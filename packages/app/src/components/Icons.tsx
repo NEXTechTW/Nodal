@@ -20,6 +20,9 @@ function base(props: SVGProps<SVGSVGElement>) {
 export const SelectIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><path d="M5 3l14 7-6 2-2 6L5 3z" /></svg>
 );
+export const TextToolIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><path d="M4 6h16M12 6v13M9 19h6" /></svg>
+);
 export const AddStationIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>
 );

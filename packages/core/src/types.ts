@@ -70,6 +70,30 @@ export interface Line {
   width?: number;
 }
 
+export interface LabelStyle {
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline" | "line-through";
+  textTransform?: "none" | "uppercase" | "lowercase";
+  color?: string;
+  opacity?: number;
+  letterSpacing?: number;
+  lineHeight?: number;
+  textAlign?: "start" | "middle" | "end";
+  rotation?: number;
+  backgroundColor?: string;
+  backgroundOpacity?: number;
+  paddingX?: number;
+  paddingY?: number;
+  borderRadius?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  strokeColor?: string;
+  strokeWidth?: number;
+}
+
 export interface Label {
   id: ID;
   /** Station or line the label belongs to. */
@@ -78,6 +102,8 @@ export interface Label {
   text: Record<string, string>;
   position: Vec2;
   anchor: Anchor;
+  /** Optional rich per-label styling. Falls back to map.style when unset. */
+  style?: LabelStyle;
 }
 
 export interface MapStyle {

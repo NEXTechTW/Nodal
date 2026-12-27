@@ -74,10 +74,18 @@ export function computeBounds(map: MetroMap): { x: number; y: number; w: number;
     }
   }
   for (const lb of Object.values(map.labels ?? {})) {
-    const txt = displayName(lb.text, "", map.style.labelLanguage);
-    if (!txt.trim()) continue;
-    const w = estimateTextWidth(txt, map.style.fontSize) / 2 + 8;
-    pts.push({ x: lb.position.x - w, y: lb.position.y }, { x: lb.position.x + w, y: lb.position.y });
+    const raw = displayName(lb.text, "", map.style.labelLanguage);
+    if (!raw.trim()) continue;
+    const st = lb.style;
+    const fs = st?.fontSize ?? map.style.fontSize;
+    const lines = raw.split(/\r?\n/);
+    const maxW = Math.max(...lines.map((ln) => estimateTextWidth(ln, fs)));
+    const lh = fs * (st?.lineHeight ?? 1.2);
+    const padX = st?.backgroundColor ? (st.paddingX ?? 8) : 0;
+    const padY = st?.backgroundColor ? (st.paddingY ?? 4) : 0;
+    const w = maxW / 2 + padX + 8;
+    const h = (lines.length * lh) / 2 + padY + 6;
+    pts.push({ x: lb.position.x - w, y: lb.position.y - h }, { x: lb.position.x + w, y: lb.position.y + h });
   }
   for (const l of Object.values(map.lines)) {
     for (const seg of l.segments) {
@@ -223,11 +231,61 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
     }
   }
 
-  // Standalone labels (Label tool, imported text tags)
+  // Standalone labels (Label tool, imported text tags) with rich styling
   for (const lb of Object.values(map.labels ?? {})) {
-    const txt = displayName(lb.text, "", map.style.labelLanguage);
-    if (!txt.trim()) continue;
-    parts.push(`<text x="${lb.position.x}" y="${lb.position.y}" text-anchor="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${map.style.fontSize}" fill="${esc(map.style.labelColor ?? "#000000")}">${esc(txt)}</text>`);
+    const raw = displayName(lb.text, "", map.style.labelLanguage);
+    if (!raw.trim()) continue;
+    const st = lb.style ?? {};
+    const fontSize = st.fontSize ?? map.style.fontSize;
+    const fontFamily = st.fontFamily ?? map.style.fontFamily ?? "Noto Sans, sans-serif";
+    const fontWeight = st.fontWeight ?? map.style.fontWeight ?? 500;
+    const fontStyle = st.fontStyle ?? "normal";
+    const textDecoration = st.textDecoration && st.textDecoration !== "none" ? ` text-decoration="${st.textDecoration}"` : "";
+    const textTransform = st.textTransform ?? "none";
+    const transformed =
+      textTransform === "uppercase" ? raw.toUpperCase() : textTransform === "lowercase" ? raw.toLowerCase() : raw;
+    const lines = transformed.split(/\r?\n/);
+    const lineHeight = fontSize * (st.lineHeight ?? 1.2);
+    const totalH = lines.length * lineHeight;
+    const textAlign = st.textAlign ?? "middle";
+    const fill = st.color ?? map.style.labelColor ?? "#000000";
+    const opacity = st.opacity ?? 1;
+    const letterSpacing = st.letterSpacing ?? 0;
+    const lsAttr = letterSpacing ? ` letter-spacing="${letterSpacing}"` : "";
+    const rot = st.rotation ? ` transform="rotate(${st.rotation} ${lb.position.x} ${lb.position.y})"` : "";
+    const opacityAttr = opacity < 1 ? ` opacity="${opacity}"` : "";
+    const maxW = Math.max(...lines.map((ln) => estimateTextWidth(ln, fontSize) + Math.max(0, ln.length - 1) * letterSpacing));
+    const padX = st.paddingX ?? 8;
+    const padY = st.paddingY ?? 4;
+
+    const groupParts: string[] = [];
+    if (st.backgroundColor) {
+      const boxW = maxW + padX * 2;
+      const boxH = totalH + padY * 2;
+      const bx =
+        textAlign === "start" ? lb.position.x - padX : textAlign === "end" ? lb.position.x - maxW - padX : lb.position.x - boxW / 2;
+      const by = lb.position.y - boxH / 2;
+      const bgOp = st.backgroundOpacity !== undefined && st.backgroundOpacity < 1 ? ` fill-opacity="${st.backgroundOpacity}"` : "";
+      const br = st.borderRadius ?? 6;
+      const borderAttr =
+        st.borderColor && (st.borderWidth ?? 0) > 0
+          ? ` stroke="${esc(st.borderColor)}" stroke-width="${st.borderWidth}"`
+          : "";
+      groupParts.push(`<rect x="${bx}" y="${by}" width="${boxW}" height="${boxH}" rx="${br}" fill="${esc(st.backgroundColor)}"${bgOp}${borderAttr}/>`);
+    }
+
+    const strokeAttr =
+      st.strokeColor && (st.strokeWidth ?? 0) > 0
+        ? ` stroke="${esc(st.strokeColor)}" stroke-width="${st.strokeWidth}" stroke-linejoin="round" paint-order="stroke fill"`
+        : "";
+    const firstY = lb.position.y - totalH / 2 + lineHeight / 2;
+    const tspans = lines
+      .map((ln, i) => `<tspan x="${lb.position.x}" y="${firstY + i * lineHeight}">${esc(ln)}</tspan>`)
+      .join("");
+    groupParts.push(
+      `<text text-anchor="${textAlign}" dominant-baseline="central" font-family="${esc(fontFamily)}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" fill="${esc(fill)}"${textDecoration}${lsAttr}${strokeAttr}>${tspans}</text>`,
+    );
+    parts.push(`<g${rot}${opacityAttr}>${groupParts.join("")}</g>`);
   }
 
   parts.push(`</svg>`);

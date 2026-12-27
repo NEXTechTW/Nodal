@@ -5,14 +5,17 @@
 import { create } from "zustand";
 import {
   CommandStack,
+  addLabelCommand,
   addLineCommand,
   addSegmentCommand,
   addStationCommand,
   avoidLabelOverlaps as avoidLabels,
   createId,
+  deleteLabelCommand,
   deleteLineCommand,
   displayName,
   emptyMap,
+  moveLabelCommand,
   moveStationCommand,
   renameLineCommand,
   renameStationCommand,
@@ -27,7 +30,10 @@ import {
   setStationLabelOffsetCommand,
   setStationRotationCommand,
   setTitleCommand,
+  updateLabelCommand,
   type Anchor,
+  type Label,
+  type LabelStyle,
   type LineStyle,
   type MetroMap,
   type StationKind,
@@ -136,6 +142,7 @@ interface EditorState {
   tool: Tool;
   selectedStationId: string | null;
   selectedLineId: string | null;
+  selectedLabelId: string | null;
   viewport: Viewport;
   activeLineId: string | null;
   theme: Theme;
@@ -172,7 +179,14 @@ interface EditorState {
   measureFrom: Vec2 | null;
   measureTo: Vec2 | null;
   setMeasurePoints(a: Vec2 | null, b: Vec2 | null): void;
-  addStandaloneLabel(pos: Vec2, text: string): void;
+  addStandaloneLabel(pos: Vec2, text?: string): string;
+  selectLabel(id: string | null): void;
+  updateLabelText(id: string, text: string, lang?: string): void;
+  updateLabelStyle(id: string, patch: { [K in keyof LabelStyle]?: LabelStyle[K] | undefined }): void;
+  moveLabel(id: string, pos: Vec2): void;
+  duplicateLabel(id: string): string | null;
+  deleteLabel(id: string): void;
+  deleteSelectedLabel(): void;
   applyTemplate(tpl: import("@nodal/core").StationTemplate): void;
 
   // actions
@@ -276,6 +290,7 @@ export const useEditor = create<EditorState>((set, get) => {
     tool: "select",
     selectedStationId: null,
     selectedLineId: null,
+    selectedLabelId: null,
     viewport: { x: 0, y: 0, k: 1 },
     activeLineId: null,
     theme: initialTheme(),
@@ -347,23 +362,95 @@ export const useEditor = create<EditorState>((set, get) => {
         toast: `Template applied: ${tpl.name}`,
       });
     },
-    addStandaloneLabel: (pos, text) => {
+    addStandaloneLabel: (pos, text = "Text") => {
       const id = createId();
-      const label = {
+      const lang = get().map.style.labelLanguage || "en";
+      const label: Label = {
         id,
         targetId: id,
-        targetKind: "line" as const,
-        text: { en: text },
+        targetKind: "line",
+        text: { [lang]: text, en: text },
         position: { ...pos },
-        anchor: "N" as Anchor,
+        anchor: "N",
+        style: {
+          fontSize: Math.max(14, get().map.style.fontSize + 2),
+          fontWeight: 600,
+          color: get().map.style.labelColor ?? "#000000",
+          textAlign: "middle",
+          lineHeight: 1.2,
+          opacity: 1,
+          rotation: 0,
+        },
       };
-      const before = get().map;
-      dispatch(
-        replaceMapCommand("Add label", before, {
-          ...before,
-          labels: { ...before.labels, [id]: label },
-        }),
-      );
+      const cmd = addLabelCommand(label);
+      dispatch(cmd, {
+        selectedLabelId: id,
+        selectedStationId: null,
+        selectedLineId: null,
+        propertiesTab: "props",
+      });
+      return id;
+    },
+    selectLabel: (id) => set({ selectedLabelId: id, selectedStationId: null, selectedLineId: null }),
+    updateLabelText: (id, text, lang) => {
+      const cur = get().map.labels[id];
+      if (!cur) return;
+      const key = lang ?? get().map.style.labelLanguage ?? "en";
+      const next: Label = {
+        ...cur,
+        text: { ...cur.text, [key]: text, en: text },
+      };
+      dispatch(updateLabelCommand(id, cur, next, "Edit text"));
+    },
+    updateLabelStyle: (id, patch) => {
+      const cur = get().map.labels[id];
+      if (!cur) return;
+      const nextStyle: LabelStyle = { ...(cur.style ?? {}) };
+      for (const k of Object.keys(patch) as (keyof LabelStyle)[]) {
+        const v = patch[k];
+        if (v === undefined) delete nextStyle[k];
+        else (nextStyle as Record<string, unknown>)[k] = v;
+      }
+      const next: Label = { ...cur, style: nextStyle };
+      dispatch(updateLabelCommand(id, cur, next, "Style text"));
+    },
+    moveLabel: (id, pos) => {
+      const cur = get().map.labels[id];
+      if (!cur) return;
+      dispatch(moveLabelCommand(id, cur.position, pos));
+    },
+    duplicateLabel: (id) => {
+      const cur = get().map.labels[id];
+      if (!cur) return null;
+      const newId = createId();
+      const copy: Label = {
+        ...cur,
+        id: newId,
+        targetId: newId,
+        text: { ...cur.text },
+        position: { x: cur.position.x + 24, y: cur.position.y + 24 },
+        ...(cur.style ? { style: { ...cur.style } } : {}),
+      };
+      dispatch(addLabelCommand(copy), {
+        selectedLabelId: newId,
+        selectedStationId: null,
+        selectedLineId: null,
+        toast: "Text duplicated",
+      });
+      return newId;
+    },
+    deleteLabel: (id) => {
+      const cur = get().map.labels[id];
+      if (!cur) return;
+      const wasSelected = get().selectedLabelId === id;
+      dispatch(deleteLabelCommand(id, cur), {
+        ...(wasSelected ? { selectedLabelId: null } : {}),
+        toast: "Text deleted",
+      });
+    },
+    deleteSelectedLabel: () => {
+      const id = get().selectedLabelId;
+      if (id) get().deleteLabel(id);
     },
 
     setStartupOpen: (open) => set({ startupOpen: open }),
@@ -395,8 +482,8 @@ export const useEditor = create<EditorState>((set, get) => {
       if (!Number.isFinite(n)) return;
       patchStyle("Change corner radius", { cornerRadius: Math.min(45, Math.max(0, n)) });
     },
-    selectStation: (id) => set({ selectedStationId: id, selectedLineId: null }),
-    selectLine: (id) => set({ selectedLineId: id, selectedStationId: null }),
+    selectStation: (id) => set({ selectedStationId: id, selectedLineId: null, selectedLabelId: null }),
+    selectLine: (id) => set({ selectedLineId: id, selectedStationId: null, selectedLabelId: null }),
     setActiveLine: (id) => set({ activeLineId: id }),
     setError: (msg) => set({ error: msg }),
     setToast: (msg) => set({ toast: msg, lastActionLabel: msg }),

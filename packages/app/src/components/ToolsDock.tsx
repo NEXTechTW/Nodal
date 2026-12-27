@@ -8,6 +8,7 @@ import {
   RulersIcon,
   SelectIcon,
   SnapIcon,
+  TextToolIcon,
 } from "./Icons.js";
 
 /** Clean Nodal-style vertical tool dock with icon buttons and tooltips. */
@@ -29,7 +30,7 @@ export function ToolsDock() {
     { id: "connect", label: `${tr("ToolConnect")} (C)`, icon: <ConnectIcon /> },
     { id: "pan", label: `${tr("ToolPan")} (H)`, icon: <PanIcon /> },
     { id: "measure", label: `${tr("ToolMeasure")} (M)`, icon: <RulersIcon /> },
-    { id: "label", label: `${tr("ToolLabel")} (T)`, icon: <SelectIcon /> },
+    { id: "label", label: `${tr("ToolLabel")} (T)`, icon: <TextToolIcon /> },
   ];
 
   return (

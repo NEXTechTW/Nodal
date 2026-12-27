@@ -27,7 +27,11 @@ export type CommandName =
   | "SetStationRotation"
   | "SetMapStyle"
   | "ReplaceMap"
-  | "SetTitle";
+  | "SetTitle"
+  | "AddLabel"
+  | "UpdateLabel"
+  | "MoveLabel"
+  | "DeleteLabel";
 
 export interface Command {
   name: CommandName;
@@ -466,5 +470,67 @@ export function setTitleCommand(from: string, to: string): Command {
     coalesceKey: "map-title",
     apply: (map) => ({ ...map, meta: { ...map.meta, title: to } }),
     revert: (map) => ({ ...map, meta: { ...map.meta, title: from } }),
+  };
+}
+
+export function addLabelCommand(label: MetroMap["labels"][string]): Command {
+  const snap = clone(label);
+  return {
+    name: "AddLabel",
+    label: "Add text label",
+    apply: (map) => ({ ...map, labels: { ...map.labels, [snap.id]: clone(snap) } }),
+    revert: (map) => {
+      const labels = { ...map.labels };
+      delete labels[snap.id];
+      return { ...map, labels };
+    },
+  };
+}
+
+export function updateLabelCommand(
+  id: string,
+  before: MetroMap["labels"][string],
+  after: MetroMap["labels"][string],
+  label = "Edit text label",
+): Command {
+  const beforeSnap = clone(before);
+  const afterSnap = clone(after);
+  return {
+    name: "UpdateLabel",
+    label,
+    coalesce: true,
+    coalesceKey: `label:${id}`,
+    apply: (map) => ({ ...map, labels: { ...map.labels, [id]: clone(afterSnap) } }),
+    revert: (map) => ({ ...map, labels: { ...map.labels, [id]: clone(beforeSnap) } }),
+  };
+}
+
+export function moveLabelCommand(id: string, from: Vec2, to: Vec2): Command {
+  const patch = (pos: Vec2) => (map: MetroMap): MetroMap => {
+    const lb = map.labels[id];
+    if (!lb) return map;
+    return { ...map, labels: { ...map.labels, [id]: { ...lb, position: { ...pos } } } };
+  };
+  return {
+    name: "MoveLabel",
+    label: "Move text label",
+    coalesce: true,
+    coalesceKey: `label-move:${id}`,
+    apply: patch(to),
+    revert: patch(from),
+  };
+}
+
+export function deleteLabelCommand(id: string, snapshot: MetroMap["labels"][string]): Command {
+  const snap = clone(snapshot);
+  return {
+    name: "DeleteLabel",
+    label: "Delete text label",
+    apply: (map) => {
+      const labels = { ...map.labels };
+      delete labels[id];
+      return { ...map, labels };
+    },
+    revert: (map) => ({ ...map, labels: { ...map.labels, [id]: clone(snap) } }),
   };
 }

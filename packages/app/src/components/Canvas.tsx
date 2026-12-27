@@ -40,10 +40,11 @@ import {
 } from "./Icons.js";
 
 interface DragState {
-  kind: "pan" | "move" | "connect" | "none";
+  kind: "pan" | "move" | "move-label" | "connect" | "none";
   startClient: Vec2;
   startViewport: { x: number; y: number };
   stationId: string | null;
+  labelId?: string | null;
   startStationPos: Vec2 | null;
   currentMap: Vec2 | null;
   moved: boolean;
@@ -475,6 +476,10 @@ export function Canvas() {
   const viewport = useEditor((s) => s.viewport);
   const setViewport = useEditor((s) => s.setViewport);
   const selectedStationId = useEditor((s) => s.selectedStationId);
+  const selectedLabelId = useEditor((s) => s.selectedLabelId);
+  const selectLabel = useEditor((s) => s.selectLabel);
+  const moveLabel = useEditor((s) => s.moveLabel);
+  const duplicateLabel = useEditor((s) => s.duplicateLabel);
   const activeLineId = useEditor((s) => s.activeLineId);
   const addStation = useEditor((s) => s.addStation);
   const duplicateStation = useEditor((s) => s.duplicateStation);
@@ -548,6 +553,7 @@ export function Canvas() {
   const [connectPreview, setConnectPreview] = useState<Vec2 | null>(null);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [dragStationPos, setDragStationPos] = useState<Record<string, Vec2>>({});
+  const [dragLabelPos, setDragLabelPos] = useState<Record<string, Vec2>>({});
   const [spaceDown, setSpaceDown] = useState(false);
   const [shiftDown, setShiftDown] = useState(false);
   const [hoverStation, setHoverStation] = useState<string | null>(null);
@@ -660,8 +666,9 @@ export function Canvas() {
         }
         if (k === "d") {
           e.preventDefault();
-          const sel = useEditor.getState().selectedStationId;
-          if (sel) duplicateStation(sel);
+          const s = useEditor.getState();
+          if (s.selectedStationId) duplicateStation(s.selectedStationId);
+          else if (s.selectedLabelId) duplicateLabel(s.selectedLabelId);
           return;
         }
         if (k === "'") {
@@ -702,13 +709,19 @@ export function Canvas() {
       else if (k === "t") setTool("label");
       else if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
         const s = useEditor.getState();
+        const step = e.shiftKey ? 20 : 5;
+        const dx = k === "arrowleft" ? -step : k === "arrowright" ? step : 0;
+        const dy = k === "arrowup" ? -step : k === "arrowdown" ? step : 0;
         if (s.selectedStationId) {
           const st = s.map.stations[s.selectedStationId];
           if (st) {
-            const step = e.shiftKey ? 20 : 5;
-            const dx = k === "arrowleft" ? -step : k === "arrowright" ? step : 0;
-            const dy = k === "arrowup" ? -step : k === "arrowdown" ? step : 0;
             s.setStationPosition(s.selectedStationId, { x: st.position.x + dx, y: st.position.y + dy });
+            e.preventDefault();
+          }
+        } else if (s.selectedLabelId) {
+          const lb = s.map.labels[s.selectedLabelId];
+          if (lb) {
+            s.moveLabel(s.selectedLabelId, { x: lb.position.x + dx, y: lb.position.y + dy });
             e.preventDefault();
           }
         }
@@ -720,8 +733,10 @@ export function Canvas() {
       } else if (k === "delete" || k === "backspace") {
         const s = useEditor.getState();
         if (s.selectedStationId) s.deleteSelectedStation();
+        else if (s.selectedLabelId) s.deleteSelectedLabel();
       } else if (k === "escape") {
         selectStation(null);
+        selectLabel(null);
         setConnectFrom(null);
         // Cancel everything in flight: a station/connect drag must not
         // continue (or commit on pointer-up) after Escape.
@@ -836,8 +851,16 @@ export function Canvas() {
     }
 
     if (tool === "label" && !effectivePan) {
-      const text = window.prompt("Label text", "New label");
-      if (text && text.trim()) useEditor.getState().addStandaloneLabel(mapPt, text.trim());
+      const snapped = snapToGrid ? gridSnap(mapPt, map.style.gridStep / 2) : mapPt;
+      useEditor.getState().addStandaloneLabel(snapped, "New text");
+      setTool("select");
+      setTimeout(() => {
+        const ta = document.getElementById("nodal-label-text-input") as HTMLTextAreaElement | null;
+        if (ta) {
+          ta.focus();
+          ta.select();
+        }
+      }, 30);
       return;
     }
 
@@ -962,6 +985,21 @@ export function Canvas() {
       }
       setDragStationPos({ [d.stationId]: pos });
       d.currentMap = pos;
+    } else if (d.kind === "move-label" && d.labelId && d.startStationPos) {
+      if (!d.moved && Math.abs(client.x - d.startClient.x) + Math.abs(client.y - d.startClient.y) < 3) {
+        return;
+      }
+      d.moved = true;
+      let dxMap = (client.x - d.startClient.x) / viewport.k;
+      let dyMap = (client.y - d.startClient.y) / viewport.k;
+      if (shiftDown) {
+        if (Math.abs(dxMap) > Math.abs(dyMap)) dyMap = 0;
+        else dxMap = 0;
+      }
+      let pos = { x: d.startStationPos.x + dxMap, y: d.startStationPos.y + dyMap };
+      if (snapToGrid) pos = gridSnap(pos, map.style.gridStep / 2);
+      setDragLabelPos({ [d.labelId]: pos });
+      d.currentMap = pos;
     } else if (d.kind === "connect" || (connectFrom && tool === "connect")) {
       if (Math.abs(client.x - d.startClient.x) + Math.abs(client.y - d.startClient.y) > 3) {
         d.moved = true;
@@ -982,6 +1020,13 @@ export function Canvas() {
       }
       setDragStationPos({});
       selectStation(d.stationId);
+    } else if (d.kind === "move-label" && d.labelId && d.currentMap) {
+      if (d.moved) {
+        const final = snapToGrid ? gridSnap(d.currentMap, map.style.gridStep / 2) : d.currentMap;
+        moveLabel(d.labelId, final);
+      }
+      setDragLabelPos({});
+      selectLabel(d.labelId);
     } else if (d.kind === "connect" && d.stationId && activeLineId) {
       const hit = hitStation(mapPt, map.stations, 16 / viewport.k, map.style.stationRadius * 2.5);
       if (hit && hit.id !== d.stationId) {
@@ -1446,22 +1491,126 @@ export function Canvas() {
             );
           })}
 
-          {/* Standalone labels */}
+          {/* Standalone labels (rich customizable text) */}
           {Object.values(map.labels).map((lb) => {
-            const labelText = displayName(lb.text, "", map.style.labelLanguage);
-            if (!labelText.trim()) return null;
+            const raw = displayName(lb.text, "", map.style.labelLanguage);
+            if (!raw.trim()) return null;
+            const pos = dragLabelPos[lb.id] ?? lb.position;
+            const st = lb.style ?? {};
+            const fontSize = st.fontSize ?? map.style.fontSize;
+            const fontFamily = st.fontFamily ?? map.style.fontFamily ?? "Noto Sans, sans-serif";
+            const fontWeight = st.fontWeight ?? map.style.fontWeight ?? 500;
+            const fontStyle = st.fontStyle ?? "normal";
+            const textDecoration = st.textDecoration && st.textDecoration !== "none" ? st.textDecoration : undefined;
+            const textTransform = st.textTransform ?? "none";
+            const transformed =
+              textTransform === "uppercase" ? raw.toUpperCase() : textTransform === "lowercase" ? raw.toLowerCase() : raw;
+            const lines = transformed.split(/\r?\n/);
+            const lineHeight = fontSize * (st.lineHeight ?? 1.2);
+            const totalH = lines.length * lineHeight;
+            const textAlign = st.textAlign ?? "middle";
+            const fill = st.color ?? map.style.labelColor ?? "#000000";
+            const opacity = st.opacity ?? 1;
+            const letterSpacing = st.letterSpacing ?? 0;
+            const rot = st.rotation ? `rotate(${st.rotation} ${pos.x} ${pos.y})` : undefined;
+            const maxW = Math.max(
+              ...lines.map((ln) => ln.length * fontSize * 0.65 + Math.max(0, ln.length - 1) * letterSpacing),
+              fontSize,
+            );
+            const padX = st.paddingX ?? 8;
+            const padY = st.paddingY ?? 4;
+            const boxW = maxW + padX * 2;
+            const boxH = totalH + padY * 2;
+            const bx =
+              textAlign === "start" ? pos.x - padX : textAlign === "end" ? pos.x - maxW - padX : pos.x - boxW / 2;
+            const by = pos.y - boxH / 2;
+            const firstY = pos.y - totalH / 2 + lineHeight / 2;
+            const isSel = selectedLabelId === lb.id;
+
             return (
-              <text
+              <g
                 key={lb.id}
-                x={lb.position.x}
-                y={lb.position.y}
-                textAnchor="middle"
-                fontFamily={map.style.fontFamily ?? "Noto Sans, sans-serif"}
-                fontSize={map.style.fontSize}
-                style={{ fill: map.style.labelColor ?? "#000000", pointerEvents: "none" }}
+                transform={rot}
+                opacity={opacity}
+                style={{ cursor: tool === "pan" || spaceDown ? "grab" : "move" }}
+                onPointerDown={(e) => {
+                  if (e.button !== 0 || tool === "pan" || spaceDown) return;
+                  e.stopPropagation();
+                  (e.currentTarget as Element).closest("svg")?.setPointerCapture?.(e.pointerId);
+                  selectLabel(lb.id);
+                  dragRef.current = {
+                    kind: "move-label",
+                    startClient: { x: e.clientX, y: e.clientY },
+                    startViewport: { x: viewport.x, y: viewport.y },
+                    stationId: null,
+                    labelId: lb.id,
+                    startStationPos: { ...lb.position },
+                    currentMap: { ...lb.position },
+                    moved: false,
+                  };
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  selectLabel(lb.id);
+                  useEditor.getState().setPropertiesTab("props");
+                  setTimeout(() => {
+                    const ta = document.getElementById("nodal-label-text-input") as HTMLTextAreaElement | null;
+                    if (ta) {
+                      ta.focus();
+                      ta.select();
+                    }
+                  }, 30);
+                }}
               >
-                {labelText}
-              </text>
+                {st.backgroundColor && (
+                  <rect
+                    x={bx}
+                    y={by}
+                    width={boxW}
+                    height={boxH}
+                    rx={st.borderRadius ?? 6}
+                    fill={st.backgroundColor}
+                    fillOpacity={st.backgroundOpacity ?? 1}
+                    stroke={st.borderColor && (st.borderWidth ?? 0) > 0 ? st.borderColor : undefined}
+                    strokeWidth={st.borderWidth && st.borderWidth > 0 ? st.borderWidth : undefined}
+                  />
+                )}
+                {isSel && (
+                  <rect
+                    x={bx - 4}
+                    y={by - 4}
+                    width={boxW + 8}
+                    height={boxH + 8}
+                    rx={4}
+                    fill="none"
+                    stroke="var(--color-accent)"
+                    strokeWidth={1.5 / viewport.k}
+                    strokeDasharray={`${4 / viewport.k} ${3 / viewport.k}`}
+                    style={{ pointerEvents: "none" }}
+                  />
+                )}
+                <text
+                  textAnchor={textAlign}
+                  dominantBaseline="central"
+                  fontFamily={fontFamily}
+                  fontSize={fontSize}
+                  fontWeight={fontWeight}
+                  fontStyle={fontStyle}
+                  textDecoration={textDecoration}
+                  letterSpacing={letterSpacing || undefined}
+                  fill={fill}
+                  stroke={st.strokeColor && (st.strokeWidth ?? 0) > 0 ? st.strokeColor : undefined}
+                  strokeWidth={st.strokeWidth && st.strokeWidth > 0 ? st.strokeWidth : undefined}
+                  strokeLinejoin="round"
+                  paintOrder={st.strokeColor && (st.strokeWidth ?? 0) > 0 ? "stroke fill" : undefined}
+                >
+                  {lines.map((ln, i) => (
+                    <tspan key={i} x={pos.x} y={firstY + i * lineHeight}>
+                      {ln}
+                    </tspan>
+                  ))}
+                </text>
+              </g>
             );
           })}
 
