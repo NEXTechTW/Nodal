@@ -18,3 +18,5 @@ Tools are a small state set: select, add station, connect, pan. That lives in th
 Every edit is a command with an `apply` and a `revert`. The stack keeps undo/redo honest. Deleting a station also removes the segments that touched it, and undo puts those back.
 
 Zoom is exponential so it feels even, and anchored to the cursor. Hit testing gets more forgiving when zoomed out so small stations are still clickable.
+
+Journey preview and map check are pure functions in `core`. `findJourney` searches stations and lines for the shortest ride, counting transfers and walking links. `analyzeNetwork` reports unconnected stations, unnamed stops, empty lines, broken segments, overlapping stations, and split networks. The canvas draws the selected journey over the normal lines using the same chains and rounded paths. `renderer.toSVGString(map, { animate: true })` adds CSS keyframes for line draw-in and station pop-in, with a reduced-motion override.

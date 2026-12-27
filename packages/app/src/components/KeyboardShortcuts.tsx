@@ -19,6 +19,7 @@ export function KeyboardShortcuts() {
     { key: "Scroll Wheel", desc: `${tr("ZoomIn")} / ${tr("ZoomOut")}`, category: tr("View") },
     { key: "Ctrl + + / -", desc: `${tr("ZoomIn")} / ${tr("ZoomOut")}`, category: tr("View") },
     { key: "F", desc: tr("FitView"), category: tr("View") },
+    { key: "J", desc: tr("JourneyOpen"), category: tr("View") },
     { key: "Ctrl + Z", desc: tr("Undo"), category: tr("Edit") },
     { key: "Ctrl + Shift + Z", desc: tr("Redo"), category: tr("Edit") },
     { key: "Ctrl + D", desc: tr("DuplicateStation"), category: tr("Edit") },

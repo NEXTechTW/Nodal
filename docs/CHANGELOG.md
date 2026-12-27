@@ -1,5 +1,7 @@
 # Changelog
 
+0.4: journey planner with canvas route preview, map check diagnostics, animated SVG export, and labels in all seven languages.
+
 0.3: parallel lines, label arrange, English + Traditional Chinese names, PNG/PDF export. Tutorial and format docs.
 
 0.2: undo/redo, property panels, rounded corners, interchange and terminus symbols.

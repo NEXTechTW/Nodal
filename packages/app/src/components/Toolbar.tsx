@@ -105,6 +105,18 @@ export function Toolbar() {
     }
   };
 
+  const exportAnimatedSVG = () => {
+    try {
+      downloadSVG(
+        toSVGString(map, { showGrid: false, ...exportOpts(), animate: true }),
+        `${map.meta.title || "map"}-animated.svg`,
+      );
+      setToast(tr("AnimatedSVGExported"));
+    } catch {
+      setError("Unable to export animated SVG. Try exporting again.");
+    }
+  };
+
   const exportPNG = async () => {
     try {
       await downloadPNG(map, map.meta.title || "map", exportOpts());
@@ -249,6 +261,10 @@ export function Toolbar() {
           <div className="menu-pop" role="menu" aria-label="Export menu" style={{ right: 0, left: "auto", minWidth: 200 }}>
             <button type="button" className="menu-item" onClick={() => { setFileOpen(false); exportSVG(); }}>
               <span style={{ display: "flex", gap: 8, alignItems: "center" }}><ExportIcon /> {tr("ExportSVG")}</span>
+              <span className="menu-shortcut">{tr("Vector")}</span>
+            </button>
+            <button type="button" className="menu-item" onClick={() => { setFileOpen(false); exportAnimatedSVG(); }}>
+              <span style={{ display: "flex", gap: 8, alignItems: "center" }}><ExportIcon /> {tr("ExportAnimatedSVG")}</span>
               <span className="menu-shortcut">{tr("Vector")}</span>
             </button>
             <button type="button" className="menu-item" onClick={() => { setFileOpen(false); exportPNG(); }}>

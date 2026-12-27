@@ -3,6 +3,7 @@ import {
   anchorBaseline,
   chainPointsWithMeta,
   computeParallelOffsets,
+  findJourney,
   lineChains,
   displayName,
   roundedSvgPath,
@@ -15,6 +16,7 @@ import {
 } from "@nodal/core";
 import { useEditor } from "../store/useEditor.js";
 import { StationSymbolArtwork } from "./StationSymbolArtwork.js";
+import { JourneyPlanner } from "./JourneyPlanner.js";
 import { t } from "../i18n.js";
 import { TRANSIT_PALETTE } from "../palette.js";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu.js";
@@ -31,6 +33,7 @@ import {
   MapIcon,
   PaletteIcon,
   PasteIcon,
+  RouteIcon,
   RulersIcon,
   SnapIcon,
   SparklesIcon,
@@ -201,6 +204,7 @@ const StationMarker = memo(function StationMarker({
   zoom,
   text,
   symbol,
+  journeyDimmed,
   onMenu,
 }: {
   station: Station;
@@ -216,6 +220,7 @@ const StationMarker = memo(function StationMarker({
   zoom: number;
   text: StationTextStyle;
   symbol: StationSymbol | undefined;
+  journeyDimmed: boolean;
   onMenu: (id: string, e: React.MouseEvent) => void;
 }) {
   const selectionExtent =
@@ -232,7 +237,11 @@ const StationMarker = memo(function StationMarker({
         e.stopPropagation();
         onMenu(station.id, e);
       }}
-      style={{ cursor: connectTool ? "crosshair" : "pointer" }}
+      opacity={journeyDimmed ? 0.28 : 1}
+      style={{
+        cursor: connectTool ? "crosshair" : "pointer",
+        transition: "opacity 160ms ease",
+      }}
     >
       {symbol ? <circle r={radius * 2.5} fill="transparent" /> : <circle r={radius + 5} fill="#ffffff" />}
       {/* Keep editor selection chrome separate from the map symbol. */}
@@ -505,6 +514,11 @@ export function Canvas() {
   const hiddenLineIds = useEditor((s) => s.hiddenLineIds);
   const measureFrom = useEditor((s) => s.measureFrom);
   const measureTo = useEditor((s) => s.measureTo);
+  const journeyOpen = useEditor((s) => s.journeyOpen);
+  const journeyFrom = useEditor((s) => s.journeyFrom);
+  const journeyTo = useEditor((s) => s.journeyTo);
+  const planJourneyFrom = useEditor((s) => s.planJourneyFrom);
+  const planJourneyTo = useEditor((s) => s.planJourneyTo);
   const bilingualLabels = useEditor((s) => s.bilingualLabels);
   const showTransferBadges = useEditor((s) => s.showTransferBadges);
   const showDPad = useEditor((s) => s.showDPad);
@@ -589,6 +603,83 @@ export function Canvas() {
     }
     return paths;
   }, [effectiveMap, cornerRadius, parallel]);
+
+  // Journey preview: route only depends on the live map topology and endpoints.
+  const activeJourneyFrom = journeyFrom && map.stations[journeyFrom] ? journeyFrom : null;
+  const activeJourneyTo = journeyTo && map.stations[journeyTo] ? journeyTo : null;
+  const journeyResult = useMemo(() => {
+    if (!journeyOpen || !activeJourneyFrom || !activeJourneyTo) return null;
+    return findJourney(map, activeJourneyFrom, activeJourneyTo);
+  }, [journeyOpen, activeJourneyFrom, activeJourneyTo, map]);
+  const journeyActive = Boolean(journeyResult?.found && journeyResult.legs.length > 0);
+  const journeyLineIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (journeyResult?.found) {
+      for (const leg of journeyResult.legs) {
+        if (leg.kind === "ride") ids.add(leg.lineId);
+      }
+    }
+    return ids;
+  }, [journeyResult]);
+  const journeyStationIds = useMemo(
+    () => new Set(journeyResult?.found ? journeyResult.stations : []),
+    [journeyResult],
+  );
+  // Routed geometry for the legs actually ridden, sliced from the same chains
+  // used to draw the lines so the glow and flow sit exactly on the track.
+  const journeyPaths = useMemo(() => {
+    if (!journeyActive || !journeyResult) return [];
+    const chainCache = new Map<
+      string,
+      { chain: string[]; points: Vec2[]; stationPoints: number[] }[]
+    >();
+    const getChains = (lineId: string) => {
+      let cached = chainCache.get(lineId);
+      if (!cached) {
+        const line = effectiveMap.lines[lineId];
+        cached = line
+          ? lineChains(effectiveMap, lineId).map((chain) => {
+              const geo = chainPointsWithMeta(effectiveMap, chain, lineId, parallel, { octilinear: true });
+              const stationPoints = [...geo.stationIndices];
+              const intact =
+                chain.every((id) => Boolean(effectiveMap.stations[id])) &&
+                stationPoints.length === chain.length;
+              return { chain, points: geo.points, stationPoints: intact ? stationPoints : [] };
+            })
+          : [];
+        chainCache.set(lineId, cached);
+      }
+      return cached;
+    };
+    const out: { key: string; lineId: string; color: string; width: number; d: string }[] = [];
+    let piece = 0;
+    for (const leg of journeyResult.legs) {
+      if (leg.kind !== "ride") continue;
+      const line = effectiveMap.lines[leg.lineId];
+      if (!line) continue;
+      const chains = getChains(leg.lineId);
+      const width = line.width ?? 10;
+      for (let i = 0; i < leg.stations.length - 1; i++) {
+        const u = leg.stations[i]!;
+        const v = leg.stations[i + 1]!;
+        for (const entry of chains) {
+          if (entry.stationPoints.length === 0) continue;
+          const iu = entry.chain.indexOf(u);
+          const iv = entry.chain.indexOf(v);
+          if (iu < 0 || iv < 0 || Math.abs(iu - iv) !== 1) continue;
+          const a = entry.stationPoints[Math.min(iu, iv)];
+          const b = entry.stationPoints[Math.max(iu, iv)];
+          if (a === undefined || b === undefined || b <= a) break;
+          const slice = entry.points.slice(a, b + 1);
+          if (slice.length < 2) break;
+          const d = roundedSvgPath(slice, cornerRadius);
+          if (d) out.push({ key: `${leg.lineId}-${i}-${piece++}`, lineId: leg.lineId, color: line.color, width, d });
+          break;
+        }
+      }
+    }
+    return out;
+  }, [journeyActive, journeyResult, effectiveMap, parallel, cornerRadius]);
 
   // One pass over the lines keeps the per-station lookups out of the render.
   const stationIndex = useMemo(() => {
@@ -727,6 +818,11 @@ export function Canvas() {
         }
       }
       else if (k === "f") zoomFit();
+      else if (k === "j") {
+        const s = useEditor.getState();
+        if (s.journeyOpen) s.closeJourney();
+        else s.openJourney();
+      }
       else if (k === "?" || e.key === "F1") {
         e.preventDefault();
         setShortcutsOpen(true);
@@ -738,6 +834,7 @@ export function Canvas() {
         selectStation(null);
         selectLabel(null);
         setConnectFrom(null);
+        if (useEditor.getState().journeyOpen) useEditor.getState().closeJourney();
         // Cancel everything in flight: a station/connect drag must not
         // continue (or commit on pointer-up) after Escape.
         dragRef.current = {
@@ -1110,6 +1207,19 @@ export function Canvas() {
           },
         },
         {
+          id: "journey-from",
+          separatorBefore: true,
+          label: tr("JourneyFromHere"),
+          icon: <RouteIcon />,
+          onSelect: () => planJourneyFrom(station.id),
+        },
+        {
+          id: "journey-to",
+          label: tr("JourneyToHere"),
+          icon: <RouteIcon />,
+          onSelect: () => planJourneyTo(station.id),
+        },
+        {
           id: "copy-style",
           separatorBefore: true,
           label: tr("CopyStyle"),
@@ -1379,6 +1489,7 @@ export function Canvas() {
               <g
                 key={line.id}
                 data-line={line.id}
+                className={journeyActive && !journeyLineIds.has(line.id) ? "line-group line-dimmed" : "line-group"}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -1434,6 +1545,35 @@ export function Canvas() {
             />
           )}
 
+          {/* Journey preview route: glow on the ridden tracks plus a moving flow */}
+          {journeyActive && journeyPaths.length > 0 && (
+            <g className="journey-overlay" pointerEvents="none" aria-hidden="true">
+              {journeyPaths.map((piece) => (
+                <g key={piece.key} data-journey-line={piece.lineId}>
+                  <path
+                    d={piece.d}
+                    fill="none"
+                    stroke={piece.color}
+                    strokeWidth={piece.width + 14}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={0.26}
+                  />
+                  <path
+                    className="journey-flow"
+                    d={piece.d}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeWidth={Math.max(2.4, piece.width * 0.4)}
+                    strokeLinecap="butt"
+                    strokeLinejoin="round"
+                    strokeDasharray="10 18"
+                  />
+                </g>
+              ))}
+            </g>
+          )}
+
           {/* Transit Stations */}
           {Object.values(map.stations).map((s) => (
             <StationMarker
@@ -1451,9 +1591,22 @@ export function Canvas() {
               zoom={viewport.k}
               text={stationTextStyle}
               symbol={s.symbolId ? map.stationSymbols?.[s.symbolId] : undefined}
+              journeyDimmed={journeyActive && !journeyStationIds.has(s.id)}
               onMenu={openStationMenu}
             />
           ))}
+
+          {/* Journey start and end rings sit above the station markers */}
+          {journeyActive && journeyResult && (
+            <g className="journey-endpoints" pointerEvents="none" aria-hidden="true">
+              {map.stations[journeyResult.from] && (
+                <JourneyEndpoint station={map.stations[journeyResult.from]!} radius={map.style.stationRadius} kind="start" />
+              )}
+              {map.stations[journeyResult.to] && (
+                <JourneyEndpoint station={map.stations[journeyResult.to]!} radius={map.style.stationRadius} kind="end" />
+              )}
+            </g>
+          )}
 
           {/* Transfer footpaths (dashed) */}
           {Object.values(map.transfers ?? {}).map((tr) => {
@@ -1646,6 +1799,7 @@ export function Canvas() {
             return (
               <text
                 key={`lbl-${line.id}`}
+                className={journeyActive && !journeyLineIds.has(line.id) ? "line-label-dimmed" : undefined}
                 x={mid.x}
                 y={mid.y}
                 textAnchor="middle"
@@ -1676,6 +1830,9 @@ export function Canvas() {
           onClose={() => setMenu(null)}
         />
       )}
+
+      {/* Journey planner overlay */}
+      {journeyOpen && <JourneyPlanner result={journeyResult} />}
 
       {/* Floating contextual toolbar */}
       {selectedStation && (
@@ -1780,6 +1937,43 @@ export function Canvas() {
         </div>
       )}
     </main>
+  );
+}
+
+function JourneyEndpoint({
+  station,
+  radius,
+  kind,
+}: {
+  station: Station;
+  radius: number;
+  kind: "start" | "end";
+}) {
+  const r = radius + 11;
+  const bx = r * 0.72;
+  const by = -r * 0.72;
+  const fill = kind === "start" ? "var(--color-accent)" : "var(--color-success)";
+  return (
+    <g
+      className={`journey-endpoint journey-endpoint-${kind}`}
+      data-journey-endpoint={kind}
+      transform={`translate(${station.position.x} ${station.position.y})`}
+    >
+      <circle r={r} fill="none" stroke={fill} strokeWidth={3} />
+      <circle cx={bx} cy={by} r={9} fill={fill} stroke="var(--color-bg-surface)" strokeWidth={2} />
+      <text
+        x={bx}
+        y={by + 0.5}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={11}
+        fontWeight={700}
+        fill="#ffffff"
+        fontFamily="var(--font-mono)"
+      >
+        {kind === "start" ? "A" : "B"}
+      </text>
+    </g>
   );
 }
 

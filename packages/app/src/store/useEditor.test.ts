@@ -192,3 +192,79 @@ describe("label settings are not reset by later edits", () => {
     expect(useEditor.getState().hiddenLineIds["l1"]).toBeFalsy();
   });
 });
+
+describe("journey planner state", () => {
+  it("opens, plans, swaps, clears and closes endpoints", () => {
+    const s = useEditor.getState();
+    s.openJourney();
+    expect(useEditor.getState().journeyOpen).toBe(true);
+    s.setJourneyFrom("a");
+    s.setJourneyTo("b");
+    expect(useEditor.getState().journeyFrom).toBe("a");
+    expect(useEditor.getState().journeyTo).toBe("b");
+    s.swapJourney();
+    expect(useEditor.getState().journeyFrom).toBe("b");
+    expect(useEditor.getState().journeyTo).toBe("a");
+    s.clearJourney();
+    expect(useEditor.getState().journeyFrom).toBeNull();
+    expect(useEditor.getState().journeyTo).toBeNull();
+    s.closeJourney();
+    expect(useEditor.getState().journeyOpen).toBe(false);
+  });
+
+  it("plans a leg from the station context menu and ignores unknown stations", () => {
+    const s = useEditor.getState();
+    s.planJourneyFrom("a");
+    s.planJourneyTo("b");
+    expect(useEditor.getState().journeyOpen).toBe(true);
+    expect(useEditor.getState().journeyFrom).toBe("a");
+    expect(useEditor.getState().journeyTo).toBe("b");
+    s.setJourneyFrom("missing");
+    s.setJourneyTo("missing");
+    s.planJourneyFrom("missing");
+    expect(useEditor.getState().journeyFrom).toBeNull();
+    expect(useEditor.getState().journeyTo).toBeNull();
+    expect(useEditor.getState().journeyOpen).toBe(true);
+  });
+
+  it("clears an endpoint when its station is deleted", () => {
+    const s = useEditor.getState();
+    s.setJourneyFrom("a");
+    s.setJourneyTo("b");
+    s.selectStation("a");
+    s.deleteSelectedStation();
+    expect(useEditor.getState().journeyFrom).toBeNull();
+    expect(useEditor.getState().journeyTo).toBe("b");
+  });
+
+  it("resets endpoints when loading or creating a map", () => {
+    const s = useEditor.getState();
+    s.setJourneyFrom("a");
+    s.setJourneyTo("b");
+    s.openJourney();
+    s.loadMap(fixture());
+    expect(useEditor.getState().journeyOpen).toBe(false);
+    expect(useEditor.getState().journeyFrom).toBeNull();
+    expect(useEditor.getState().journeyTo).toBeNull();
+
+    s.openJourney("a");
+    s.setJourneyTo("b");
+    s.newMap();
+    expect(useEditor.getState().journeyOpen).toBe(false);
+    expect(useEditor.getState().journeyFrom).toBeNull();
+    expect(useEditor.getState().journeyTo).toBeNull();
+  });
+
+  it("focusStation selects the station and centers the viewport on it", () => {
+    const s = useEditor.getState();
+    useEditor.setState({ viewport: { x: 0, y: 0, k: 1 } });
+    s.focusStation("b");
+    expect(useEditor.getState().selectedStationId).toBe("b");
+    const vp = useEditor.getState().viewport;
+    expect(vp.k).toBeGreaterThan(0.35);
+    expect(vp.x + 200 * vp.k).toBeCloseTo(400, 0);
+    expect(vp.y).toBeCloseTo(300, 0);
+    s.focusStation("missing");
+    expect(useEditor.getState().selectedStationId).toBe("b");
+  });
+});

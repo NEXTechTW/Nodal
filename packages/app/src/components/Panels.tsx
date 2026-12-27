@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { displayName, type Anchor, type Line, type Station, type StationKind } from "@nodal/core";
+import { useMemo, useState } from "react";
+import { analyzeNetwork, displayName, type Anchor, type Line, type Station, type StationKind } from "@nodal/core";
 import { t } from "../i18n.js";
 import { TRANSIT_PALETTE } from "../palette.js";
-import { useEditor } from "../store/useEditor.js";
+import { stationDisplayName, useEditor } from "../store/useEditor.js";
 import { StationMarkEditor } from "./StationMarkEditor.js";
 import { StationSymbolArtwork } from "./StationSymbolArtwork.js";
 import {
@@ -11,6 +11,7 @@ import {
   AlignRightIcon,
   AlignTopIcon,
   AlignBottomIcon,
+  CheckIcon,
   ChevronDownIcon,
   DuplicateIcon,
   EyeIcon,
@@ -549,6 +550,15 @@ export function PropertiesPanel() {
   const copiedStationAttrs = useEditor((s) => s.copiedStationAttrs);
   const uiLang = useEditor((s) => s.uiLang);
   const tr = (k: string) => t(uiLang, k);
+
+  const network = useMemo(() => analyzeNetwork(map), [map]);
+  const focusStation = useEditor((s) => s.focusStation);
+  const focusStations = useEditor((s) => s.focusStations);
+  const focusLine = useEditor((s) => s.focusLine);
+  const stationNames = (ids: string[]) =>
+    ids.slice(0, 4).map((id) => stationDisplayName(map, id)).join(", ") +
+    (ids.length > 4 ? ` +${ids.length - 4}` : "");
+  const brokenLineIds = [...new Set(network.brokenSegments.map((seg) => seg.lineId))];
 
   const stationKinds: { value: StationKind; label: string }[] = [
     { value: "normal", label: tr("NormalStop") },
@@ -1357,6 +1367,175 @@ export function PropertiesPanel() {
 
         {tab === "map" && (
           <>
+            <CollapsibleSection sectionId="map-check" title={tr("MapCheck")} defaultOpen={true}>
+              <div className="check-grid">
+                <div className="check-stat">
+                  <span>{tr("MapCheckStations")}</span>
+                  <strong>{network.stationCount}</strong>
+                </div>
+                <div className="check-stat">
+                  <span>{tr("MapCheckLines")}</span>
+                  <strong>{network.lineCount}</strong>
+                </div>
+                <div className="check-stat">
+                  <span>{tr("MapCheckSegments")}</span>
+                  <strong>{network.segmentCount}</strong>
+                </div>
+                <div className="check-stat">
+                  <span>{tr("MapCheckRouteLength")}</span>
+                  <strong>{Math.round(network.routeLength).toLocaleString()}</strong>
+                </div>
+                <div className="check-stat">
+                  <span>{tr("MapCheckTransfers")}</span>
+                  <strong>{network.transferStations}</strong>
+                </div>
+                <div className="check-stat">
+                  <span>{tr("MapCheckInterchanges")}</span>
+                  <strong>{network.interchangeStations}</strong>
+                </div>
+                <div className="check-stat">
+                  <span>{tr("MapCheckSharedTracks")}</span>
+                  <strong>{network.sharedTracks}</strong>
+                </div>
+                <div className="check-stat">
+                  <span>{tr("MapCheckComponents")}</span>
+                  <strong>{network.splitParts}</strong>
+                </div>
+              </div>
+
+              {network.issueCount === 0 ? (
+                <div className="check-clear" data-check-clear>
+                  <CheckIcon /> <span>{tr("MapCheckAllClear")}</span>
+                </div>
+              ) : (
+                <div className="check-issues">
+                  <div className="check-summary">
+                    {tr("MapCheckIssues")} <strong>{network.issueCount}</strong>
+                  </div>
+                  {network.orphanStationIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="check-issue"
+                      data-check="orphans"
+                      onClick={() => {
+                        focusStations(network.orphanStationIds);
+                        useEditor.getState().selectStation(network.orphanStationIds[0]!);
+                        setTab("props");
+                      }}
+                    >
+                      <span className="check-issue-head">
+                        <span>{tr("MapCheckOrphans")}</span>
+                        <span className="check-count">{network.orphanStationIds.length}</span>
+                      </span>
+                      <span className="check-issue-detail">{stationNames(network.orphanStationIds)}</span>
+                    </button>
+                  )}
+                  {network.unnamedStationIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="check-issue"
+                      data-check="unnamed"
+                      onClick={() => {
+                        focusStation(network.unnamedStationIds[0]!);
+                        setTab("props");
+                      }}
+                    >
+                      <span className="check-issue-head">
+                        <span>{tr("MapCheckUnnamed")}</span>
+                        <span className="check-count">{network.unnamedStationIds.length}</span>
+                      </span>
+                      <span className="check-issue-detail">{stationNames(network.unnamedStationIds)}</span>
+                    </button>
+                  )}
+                  {network.emptyLineIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="check-issue"
+                      data-check="empty-lines"
+                      onClick={() => {
+                        focusLine(network.emptyLineIds[0]!);
+                        setTab("props");
+                      }}
+                    >
+                      <span className="check-issue-head">
+                        <span>{tr("MapCheckEmptyLines")}</span>
+                        <span className="check-count">{network.emptyLineIds.length}</span>
+                      </span>
+                      <span className="check-issue-detail">
+                        {network.emptyLineIds
+                          .slice(0, 4)
+                          .map((id) => (map.lines[id] ? displayName(map.lines[id]!.name, id) : id))
+                          .join(", ")}
+                      </span>
+                    </button>
+                  )}
+                  {network.brokenSegments.length > 0 && (
+                    <button
+                      type="button"
+                      className="check-issue"
+                      data-check="broken"
+                      onClick={() => {
+                        focusLine(brokenLineIds[0]!);
+                        setTab("props");
+                      }}
+                    >
+                      <span className="check-issue-head">
+                        <span>{tr("MapCheckBroken")}</span>
+                        <span className="check-count">{network.brokenSegments.length}</span>
+                      </span>
+                      <span className="check-issue-detail">
+                        {brokenLineIds
+                          .slice(0, 4)
+                          .map((id) => (map.lines[id] ? displayName(map.lines[id]!.name, id) : id))
+                          .join(", ")}
+                      </span>
+                    </button>
+                  )}
+                  {network.overlappingStationGroups.length > 0 && (
+                    <button
+                      type="button"
+                      className="check-issue"
+                      data-check="overlaps"
+                      onClick={() => {
+                        const group = network.overlappingStationGroups[0]!;
+                        focusStations(group);
+                        useEditor.getState().selectStation(group[0]!);
+                        setTab("props");
+                      }}
+                    >
+                      <span className="check-issue-head">
+                        <span>{tr("MapCheckOverlaps")}</span>
+                        <span className="check-count">{network.overlappingStationGroups.length}</span>
+                      </span>
+                      <span className="check-issue-detail">
+                        {network.overlappingStationGroups
+                          .slice(0, 3)
+                          .map((group) => group.map((id) => stationDisplayName(map, id)).join(" = "))
+                          .join("; ")}
+                      </span>
+                    </button>
+                  )}
+                  {network.splitParts > 1 && (
+                    <button
+                      type="button"
+                      className="check-issue"
+                      data-check="split"
+                      onClick={() => {
+                        const withLines = network.components.filter((c) => c.lineIds.length > 0);
+                        focusStations(withLines.flatMap((c) => c.stationIds));
+                      }}
+                    >
+                      <span className="check-issue-head">
+                        <span>{tr("MapCheckSplit")}</span>
+                        <span className="check-count">{network.splitParts}</span>
+                      </span>
+                      <span className="check-issue-detail">{tr("MapCheckParts")}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </CollapsibleSection>
+
             <CollapsibleSection sectionId="map-template" title={tr("MapTemplate")} defaultOpen={true}>
               <p style={{ margin: "0 0 8px", fontSize: "var(--text-12)", color: "var(--color-text-secondary)" }}>
                 {tr("MapTemplateDesc")}

@@ -1,8 +1,11 @@
+import { useMemo } from "react";
+import { analyzeNetwork } from "@nodal/core";
 import { t } from "../i18n.js";
 import { useEditor } from "../store/useEditor.js";
 
 export function StatusBar() {
   const map = useEditor((s) => s.map);
+  const network = useMemo(() => analyzeNetwork(map), [map]);
   const tool = useEditor((s) => s.tool);
   const viewport = useEditor((s) => s.viewport);
   const selectedStationId = useEditor((s) => s.selectedStationId);
@@ -67,6 +70,25 @@ export function StatusBar() {
       <span title="Grid snap">
         {snapToGrid ? tr("SnapOn") : tr("SnapOff")}
       </span>
+
+      {network.issueCount > 0 && (
+        <>
+          <div className="statusbar-sep" />
+          <button
+            type="button"
+            className="statusbar-check"
+            data-check-issues={network.issueCount}
+            title={tr("MapCheck")}
+            onClick={() => {
+              const s = useEditor.getState();
+              s.setPropertiesTab("map");
+              s.setSectionOpen("map-check", true);
+            }}
+          >
+            {tr("MapCheck")}: {network.issueCount}
+          </button>
+        </>
+      )}
 
       {/* Zoom scale controls */}
       <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 3 }}>

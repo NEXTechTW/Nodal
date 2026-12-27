@@ -12,7 +12,19 @@ export interface RenderOptions {
   bilingualLabels?: boolean;
   /** CSS color for selected station (editor export keeps neutral). */
   selectedId?: string | null;
+  /** Add draw-in and pop-in motion that respects reduced-motion settings. */
+  animate?: boolean;
 }
+
+const ANIMATED_STYLE = [
+  ".nd-line{animation:nd-draw .9s cubic-bezier(.2,0,0,1) backwards}",
+  ".nd-station{transform-box:fill-box;transform-origin:center;animation:nd-pop .5s cubic-bezier(.2,0,0,1) backwards}",
+  ".nd-fade{animation:nd-fade .45s ease-out backwards}",
+  "@keyframes nd-draw{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}",
+  "@keyframes nd-pop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}",
+  "@keyframes nd-fade{from{opacity:0}to{opacity:1}}",
+  "@media (prefers-reduced-motion:reduce){.nd-line,.nd-station,.nd-fade{animation:none}}",
+].join("");
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -106,10 +118,12 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
   const b = computeBounds(map);
   const width = opts.width ?? Math.round(b.w);
   const height = opts.height ?? Math.round(b.h);
+  const animate = opts.animate === true;
   const parts: string[] = [];
 
   parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x.toFixed(1)} ${b.y.toFixed(1)} ${b.w.toFixed(1)} ${b.h.toFixed(1)}" width="${width}" height="${height}" role="img" aria-label="${esc(map.meta.title)}">`);
   parts.push(`<title>${esc(map.meta.title)}</title>`);
+  if (animate) parts.push(`<style>${ANIMATED_STYLE}</style>`);
   parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${esc(map.style.background)}"/>`);
 
   if (opts.showGrid) {
@@ -134,44 +148,54 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
 
   // Lines ??one rounded path per continuous chain so bends between
   // segments curve instead of meeting at a sharp point.
-  for (const line of Object.values(map.lines)) {
+  for (const [lineIdx, line] of Object.values(map.lines).entries()) {
     const w = line.width ?? 10;
-    for (const chain of lineChains(map, line.id)) {
+    for (const [chainIdx, chain] of lineChains(map, line.id).entries()) {
       const { points, stationIndices } = chainPointsWithMeta(map, chain, line.id, offsets, { octilinear: true });
       if (points.length < 2) continue;
       const d = roundedSvgPath(points, map.style.cornerRadius, stationIndices);
+      const delay = 120 + lineIdx * 170 + chainIdx * 120;
       if (line.style === "double") {
-        parts.push(`<path d="${d}" fill="none" stroke="${esc(line.color)}" stroke-width="${w + 6}" stroke-linecap="round" stroke-linejoin="round"/>`);
-        parts.push(`<path d="${d}" fill="none" stroke="#fff" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`);
-        parts.push(`<path d="${d}" fill="none" stroke="${esc(line.color)}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`);
+        const a = `<path d="${d}" fill="none" stroke="${esc(line.color)}" stroke-width="${w + 6}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        const b = `<path d="${d}" fill="none" stroke="#fff" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        const c = `<path d="${d}" fill="none" stroke="${esc(line.color)}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+        if (animate) parts.push(`<g class="nd-fade" style="animation-delay:${delay}ms">${a}${b}${c}</g>`);
+        else parts.push(a, b, c);
       } else {
         const dash = line.style === "dashed" ? ` stroke-dasharray="12 8"` : "";
+        const anim =
+          animate && line.style !== "dashed"
+            ? ` class="nd-line" pathLength="1" style="animation-delay:${delay}ms"`
+            : animate
+              ? ` class="nd-fade" style="animation-delay:${delay}ms"`
+              : "";
         // No white casing: parallel lines abut edge-to-edge.
-        parts.push(`<path d="${d}" fill="none" stroke="${esc(line.color)}" stroke-width="${w}" stroke-linecap="butt" stroke-linejoin="round"${dash}/>`);
+        parts.push(`<path d="${d}" fill="none" stroke="${esc(line.color)}" stroke-width="${w}" stroke-linecap="butt" stroke-linejoin="round"${dash}${anim}/>`);
       }
     }
   }
 
   // Transfers: dashed footpaths between stations (AARC pointLinks).
-  for (const tr of Object.values(map.transfers ?? {})) {
+  for (const [transferIdx, tr] of Object.values(map.transfers ?? {}).entries()) {
     const a = map.stations[tr.from];
     const b = map.stations[tr.to];
     if (!a || !b) continue;
-    parts.push(`<line x1="${a.position.x}" y1="${a.position.y}" x2="${b.position.x}" y2="${b.position.y}" stroke="#333" stroke-width="3" stroke-dasharray="8 6" stroke-linecap="round"/>`);
+    const trAnim = animate ? ` class="nd-fade" style="animation-delay:${380 + transferIdx * 70}ms"` : "";
+    parts.push(`<line x1="${a.position.x}" y1="${a.position.y}" x2="${b.position.x}" y2="${b.position.y}" stroke="#333" stroke-width="3" stroke-dasharray="8 6" stroke-linecap="round"${trAnim}/>`);
     if (tr.label) {
       const mid = { x: (a.position.x + b.position.x) / 2, y: (a.position.y + b.position.y) / 2 };
       const txt = displayName(tr.label, "", map.style.labelLanguage);
       if (txt) {
         const fs = Math.round(map.style.fontSize * 0.8);
         const bw = estimateTextWidth(txt, fs) + 16;
-        parts.push(`<rect x="${mid.x - bw / 2}" y="${mid.y - 14}" width="${bw}" height="28" rx="4" fill="#fff" opacity="0.85"/>`);
-        parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${fs}" fill="${esc(map.style.labelColor ?? "#000000")}">${esc(txt)}</text>`);
+        parts.push(`<rect x="${mid.x - bw / 2}" y="${mid.y - 14}" width="${bw}" height="28" rx="4" fill="#fff" opacity="0.85"${trAnim}/>`);
+        parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${fs}" fill="${esc(map.style.labelColor ?? "#000000")}"${trAnim}>${esc(txt)}</text>`);
       }
     }
   }
 
   // Lines labels (same placement/style as the canvas)
-  for (const line of Object.values(map.lines)) {
+  for (const [lineLabelIdx, line] of Object.values(map.lines).entries()) {
     const lineName = displayName(line.name, "", map.style.labelLanguage);
     if (!lineName.trim()) continue;
     const seg = line.segments[0];
@@ -179,11 +203,12 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
     const a = map.stations[seg.from]; const b = map.stations[seg.to];
     if (!a || !b) continue;
     const mid = { x: (a.position.x + b.position.x) / 2, y: (a.position.y + b.position.y) / 2 - 10 };
-    parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${map.style.fontSize - 1}" font-weight="600" fill="${esc(map.style.labelColor ?? "#000000")}" stroke="${esc(map.style.background)}" stroke-width="3" paint-order="stroke">${esc(lineName)}</text>`);
+    const labelAnim = animate ? ` class="nd-fade" style="animation-delay:${500 + lineLabelIdx * 60}ms"` : "";
+    parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${map.style.fontSize - 1}" font-weight="600" fill="${esc(map.style.labelColor ?? "#000000")}" stroke="${esc(map.style.background)}" stroke-width="3" paint-order="stroke"${labelAnim}>${esc(lineName)}</text>`);
   }
 
   // Stations
-  for (const s of Object.values(map.stations)) {
+  for (const [stationIdx, s] of Object.values(map.stations).entries()) {
     const r = map.style.stationRadius;
     const isSel = opts.selectedId === s.id;
     const lineColor = Object.values(map.lines).find((l) =>
@@ -193,19 +218,23 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
     const rot = s.rotation ? ` transform="rotate(${s.rotation} ${s.position.x} ${s.position.y})"` : "";
     const symbol = s.symbolId !== undefined && Object.hasOwn(map.stationSymbols ?? {}, s.symbolId)
       ? map.stationSymbols![s.symbolId] : undefined;
+    const stationDelay = 560 + stationIdx * 45;
+    let marker = "";
     if (symbol) {
-      parts.push(`<g data-station="${esc(s.id)}"${rot}><g transform="translate(${s.position.x} ${s.position.y}) scale(${r / 12})" color="${esc(lineColor ?? "#111")}">${stationSymbolSVG(symbol)}</g></g>`);
+      marker = `<g data-station="${esc(s.id)}"${rot}><g transform="translate(${s.position.x} ${s.position.y}) scale(${r / 12})" color="${esc(lineColor ?? "#111")}">${stationSymbolSVG(symbol)}</g></g>`;
     } else {
-    // White halo hides line casings notching into the station disc.
-    parts.push(`<circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 5}" fill="#fff"/>`);
-    if (s.kind === "interchange") {
-      parts.push(`<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="2.5"/><circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 6}" fill="none" stroke="${stroke}" stroke-width="2"/></g>`);
-    } else if (s.kind === "terminus") {
-      parts.push(`<g data-station="${esc(s.id)}"${rot}><rect x="${s.position.x - r}" y="${s.position.y - r}" width="${r * 2}" height="${r * 2}" rx="2" fill="#fff" stroke="${stroke}" stroke-width="2.5"/></g>`);
-    } else {
-      parts.push(`<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="2.5"/></g>`);
+      // White halo hides line casings notching into the station disc.
+      const haloAnim = animate ? ` class="nd-fade" style="animation-delay:${stationDelay + 120}ms"` : "";
+      parts.push(`<circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 5}" fill="#fff"${haloAnim}/>`);
+      if (s.kind === "interchange") {
+        marker = `<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="2.5"/><circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 6}" fill="none" stroke="${stroke}" stroke-width="2"/></g>`;
+      } else if (s.kind === "terminus") {
+        marker = `<g data-station="${esc(s.id)}"${rot}><rect x="${s.position.x - r}" y="${s.position.y - r}" width="${r * 2}" height="${r * 2}" rx="2" fill="#fff" stroke="${stroke}" stroke-width="2.5"/></g>`;
+      } else {
+        marker = `<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="2.5"/></g>`;
+      }
     }
-    }
+    parts.push(animate ? `<g class="nd-station" style="animation-delay:${stationDelay}ms">${marker}</g>` : marker);
     // Labels via the shared layout helper (same lines as the canvas,
     // including stacked bilingual names). The label point rotates around
     // the station with station.rotation, like the canvas group does.
@@ -227,12 +256,13 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
       const fs = map.style.fontStyle && map.style.fontStyle !== "normal" ? ` font-style="${esc(map.style.fontStyle)}"` : "";
       const fw = ` font-weight="${li === 0 ? (map.style.fontWeight ?? 500) : 400}"`;
       const opacity = li > 0 ? ` opacity="0.75"` : "";
-      parts.push(`<text${labelRot} x="${rp.x}" y="${rp.y}" text-anchor="${lineText.textAnchor}" dominant-baseline="${anchorBaseline(s.labelAnchor)}" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${lineText.fontSize}" fill="${esc(map.style.labelColor ?? "#000000")}"${fs}${fw}${ls}${opacity}>${esc(name)}</text>`);
+      const labelAnim = animate ? ` class="nd-fade" style="animation-delay:${stationDelay + 180 + li * 40}ms"` : "";
+      parts.push(`<text${labelRot} x="${rp.x}" y="${rp.y}" text-anchor="${lineText.textAnchor}" dominant-baseline="${anchorBaseline(s.labelAnchor)}" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${lineText.fontSize}" fill="${esc(map.style.labelColor ?? "#000000")}"${fs}${fw}${ls}${opacity}${labelAnim}>${esc(name)}</text>`);
     }
   }
 
   // Standalone labels (Label tool, imported text tags) with rich styling
-  for (const lb of Object.values(map.labels ?? {})) {
+  for (const [labelIdx, lb] of Object.values(map.labels ?? {}).entries()) {
     const raw = displayName(lb.text, "", map.style.labelLanguage);
     if (!raw.trim()) continue;
     const st = lb.style ?? {};
@@ -285,7 +315,8 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
     groupParts.push(
       `<text text-anchor="${textAlign}" dominant-baseline="central" font-family="${esc(fontFamily)}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" fill="${esc(fill)}"${textDecoration}${lsAttr}${strokeAttr}>${tspans}</text>`,
     );
-    parts.push(`<g${rot}${opacityAttr}>${groupParts.join("")}</g>`);
+    const labelAnim = animate ? ` class="nd-fade" style="animation-delay:${760 + labelIdx * 60}ms"` : "";
+    parts.push(`<g${rot}${opacityAttr}${labelAnim}>${groupParts.join("")}</g>`);
   }
 
   parts.push(`</svg>`);

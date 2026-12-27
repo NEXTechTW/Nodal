@@ -116,3 +116,75 @@ test("SVG station marks import safely and apply to the canvas", async ({ page })
   await editor.getByRole("button", { name: "Save & Apply", exact: true }).click();
   await expect(station.locator(".station-custom-artwork path")).toHaveCount(1);
 });
+
+test("journey planner previews a route and highlights it on the canvas", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  await page.keyboard.press("j");
+  const planner = page.getByRole("region", { name: "Journey planner" });
+  await expect(planner).toBeVisible();
+  await planner.getByLabel("From", { exact: true }).selectOption("s1");
+  await planner.getByLabel("To", { exact: true }).selectOption("s8");
+  await expect(planner.locator(".journey-leg")).toHaveCount(2);
+  await expect(planner).toContainText("Harbor Line");
+  await expect(planner).toContainText(/Garden Line|North Loop/);
+  await expect(planner).toContainText("Museum");
+  await expect(planner.locator(".journey-stat strong")).toHaveText(["4", "1", "0"]);
+  await expect(page.locator(".journey-overlay")).toBeVisible();
+  await expect(page.locator(".journey-endpoint-start")).toBeVisible();
+  await expect(page.locator(".journey-endpoint-end")).toBeVisible();
+  await expect(page.locator(".line-dimmed")).toHaveCount(1);
+
+  await planner.getByRole("button", { name: "Swap start and end" }).click();
+  await expect(planner.getByLabel("From", { exact: true })).toHaveValue("s8");
+  await expect(planner.getByLabel("To", { exact: true })).toHaveValue("s1");
+
+  await planner.getByRole("button", { name: "Close planner" }).click();
+  await expect(planner).toHaveCount(0);
+  await expect(page.locator(".journey-overlay")).toHaveCount(0);
+  await expect(page.locator(".line-dimmed")).toHaveCount(0);
+});
+
+test("map check reports a clean sample and focuses a new orphan station", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  await page.locator(".panel-tab").filter({ hasText: "Appearance" }).click();
+  await expect(page.locator(".check-grid")).toContainText("Stations");
+  await expect(page.locator(".check-grid")).toContainText("Route length");
+  await expect(page.locator("[data-check-clear]")).toContainText("No issues found.");
+  await expect(page.locator(".check-issue")).toHaveCount(0);
+  await expect(page.locator(".statusbar-check")).toHaveCount(0);
+
+  await page.keyboard.press("a");
+  const canvas = page.getByRole("application", { name: /Transit map canvas/ });
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + 60, box!.y + 60);
+  await expect(page.locator(".statusbar-check")).toHaveAttribute("data-check-issues", "1");
+  await expect(page.locator('[data-check="orphans"]')).toContainText("Stations without a line");
+  await expect(page.locator("[data-check-clear]")).toHaveCount(0);
+
+  await page.locator('[data-check="orphans"]').click();
+  await expect(page.locator(".panel-tab").filter({ hasText: "Properties" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".station-symbol-btn").first()).toBeVisible();
+});
+
+test("animated SVG export downloads a self-contained motion file", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Export menu" });
+  const item = menu.getByRole("button", { name: /Export animated SVG/ });
+  await expect(item).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent("download"), item.click()]);
+  expect(download.suggestedFilename()).toContain("-animated.svg");
+  const stream = await download.createReadStream();
+  expect(stream).not.toBeNull();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+  const svg = Buffer.concat(chunks).toString("utf8");
+  expect(svg).toContain("<style>");
+  expect(svg).toContain("prefers-reduced-motion:reduce");
+  expect(svg).toContain('class="nd-line"');
+  expect(svg).toContain('class="nd-station"');
+});

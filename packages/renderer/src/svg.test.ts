@@ -128,4 +128,40 @@ describe("renderer/svg", () => {
     m.stationSymbols = { mark: { id: "mark", name: "Mark", layers: [] } };
     expect(computeBounds(m)).toEqual({ x: -480, y: -480, w: 960, h: 960 });
   });
+
+  function animatedFixture() {
+    const m = emptyMap("Motion");
+    m.stations.a = { id: "a", name: { en: "A" }, position: { x: 0, y: 0 }, kind: "terminus", labelAnchor: "N" };
+    m.stations.b = { id: "b", name: { en: "B" }, position: { x: 120, y: 0 }, kind: "interchange", labelAnchor: "N" };
+    m.stations.c = { id: "c", name: { en: "C" }, position: { x: 240, y: 0 }, kind: "normal", labelAnchor: "N" };
+    m.lines.solid = { id: "solid", name: { en: "Solid" }, color: "#E00034", style: "solid", segments: [{ from: "a", to: "b" }] };
+    m.lines.dashed = { id: "dashed", name: { en: "Dashed" }, color: "#0077CC", style: "dashed", segments: [{ from: "b", to: "c" }] };
+    m.lines.double = { id: "double", name: { en: "Double" }, color: "#229944", style: "double", segments: [{ from: "c", to: "a" }] };
+    m.transfers = { [ "t1" ]: { id: "t1", from: "a", to: "c", label: { en: "Walk" } } };
+    return m;
+  }
+
+  it("keeps static SVG free of animation markup", () => {
+    const svg = toSVGString(animatedFixture());
+    expect(svg).not.toContain("<style>");
+    expect(svg).not.toContain("nd-line");
+    expect(svg).not.toContain("nd-station");
+    expect(svg).not.toContain("pathLength");
+  });
+
+  it("exports animated SVG with draw-in, pop-in, and reduced-motion rules", () => {
+    const m = animatedFixture();
+    const svg = toSVGString(m, { animate: true });
+    expect(svg).toContain("<style>");
+    expect(svg).toContain("@keyframes nd-draw");
+    expect(svg).toContain("@keyframes nd-pop");
+    expect(svg).toContain("@keyframes nd-fade");
+    expect(svg).toContain("@media (prefers-reduced-motion:reduce){.nd-line,.nd-station,.nd-fade{animation:none}}");
+    expect(svg).toContain('class="nd-line" pathLength="1" style="animation-delay:120ms"');
+    expect(svg).toContain('class="nd-fade" style="animation-delay:290ms"');
+    expect(svg).toContain('stroke-dasharray="12 8" class="nd-fade"');
+    expect(svg).toContain('class="nd-station" style="animation-delay:560ms"');
+    expect(svg).toContain('class="nd-station" style="animation-delay:605ms"');
+    expect(toSVGString(m, { animate: true })).toBe(svg);
+  });
 });

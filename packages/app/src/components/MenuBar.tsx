@@ -92,6 +92,14 @@ export function MenuBar() {
     setToast(L("SVGExported"));
   };
 
+  const exportAnimatedSVG = () => {
+    downloadSVG(
+      toSVGString(map, { ...exportOpts(), animate: true }),
+      `${map.meta.title || "map"}-animated.svg`,
+    );
+    setToast(L("AnimatedSVGExported"));
+  };
+
   const exportPNG = () => {
     downloadPNG(map, map.meta.title || "map", exportOpts())
       .then(() => setToast(L("PNGExported")))
@@ -118,6 +126,7 @@ export function MenuBar() {
         { label: L("LoadJSON"), action: () => fileRef.current?.click(), shortcut: "Ctrl+O" },
         { divider: true },
         { label: L("ExportSVG"), action: exportSVG },
+        { label: L("ExportAnimatedSVG"), action: exportAnimatedSVG },
         { label: L("PNG"), action: exportPNG },
         { label: L("PDF"), action: exportPDF },
       ],
@@ -145,6 +154,16 @@ export function MenuBar() {
     {
       label: L("Map"),
       items: [
+        { label: L("JourneyPlanner"), action: () => useEditor.getState().openJourney(), shortcut: "J" },
+        {
+          label: L("MapCheck"),
+          action: () => {
+            const s = useEditor.getState();
+            s.setPropertiesTab("map");
+            s.setSectionOpen("map-check", true);
+          },
+        },
+        { divider: true },
         { label: L("AutoResolveOverlaps"), action: avoidLabels },
         { divider: true },
         {

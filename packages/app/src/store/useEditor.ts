@@ -179,6 +179,22 @@ interface EditorState {
   measureFrom: Vec2 | null;
   measureTo: Vec2 | null;
   setMeasurePoints(a: Vec2 | null, b: Vec2 | null): void;
+
+  // Journey planner (route preview drawn over the canvas)
+  journeyOpen: boolean;
+  journeyFrom: string | null;
+  journeyTo: string | null;
+  openJourney(from?: string | null): void;
+  closeJourney(): void;
+  planJourneyFrom(id: string): void;
+  planJourneyTo(id: string): void;
+  setJourneyFrom(id: string | null): void;
+  setJourneyTo(id: string | null): void;
+  swapJourney(): void;
+  clearJourney(): void;
+  focusStation(id: string): void;
+  focusStations(ids: string[], insets?: { left?: number; top?: number; right?: number; bottom?: number }): void;
+  focusLine(id: string): void;
   addStandaloneLabel(pos: Vec2, text?: string): string;
   selectLabel(id: string | null): void;
   updateLabelText(id: string, text: string, lang?: string): void;
@@ -337,6 +353,88 @@ export const useEditor = create<EditorState>((set, get) => {
     measureFrom: null,
     measureTo: null,
     setMeasurePoints: (a, b) => set({ measureFrom: a, measureTo: b }),
+    journeyOpen: false,
+    journeyFrom: null,
+    journeyTo: null,
+    openJourney: (from) => {
+      if (from === undefined) {
+        set({ journeyOpen: true });
+        return;
+      }
+      const valid = from && get().map.stations[from] ? from : null;
+      set({ journeyOpen: true, journeyFrom: valid });
+    },
+    closeJourney: () => set({ journeyOpen: false }),
+    planJourneyFrom: (id) => {
+      if (!get().map.stations[id]) return;
+      set({ journeyOpen: true, journeyFrom: id });
+    },
+    planJourneyTo: (id) => {
+      if (!get().map.stations[id]) return;
+      set({ journeyOpen: true, journeyTo: id });
+    },
+    setJourneyFrom: (id) => {
+      set({ journeyFrom: id && get().map.stations[id] ? id : null });
+    },
+    setJourneyTo: (id) => {
+      set({ journeyTo: id && get().map.stations[id] ? id : null });
+    },
+    swapJourney: () => set((s) => ({ journeyFrom: s.journeyTo, journeyTo: s.journeyFrom })),
+    clearJourney: () => set({ journeyFrom: null, journeyTo: null }),
+    focusStations: (ids, insets) => {
+      const { map } = get();
+      const positions: Vec2[] = [];
+      for (const id of ids) {
+        const station = map.stations[id];
+        if (station) positions.push(station.position);
+      }
+      if (positions.length === 0) return;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const p of positions) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const pad = 160;
+      const w = Math.max(200, maxX - minX + pad * 2);
+      const h = Math.max(200, maxY - minY + pad * 2);
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      const { width: vw, height: vh } = canvasViewportSize();
+      const left = insets?.left ?? 0;
+      const top = insets?.top ?? 0;
+      const right = insets?.right ?? 0;
+      const bottom = insets?.bottom ?? 0;
+      const availW = Math.max(160, vw - left - right);
+      const availH = Math.max(120, vh - top - bottom);
+      const k = Math.min(1.6, Math.max(0.35, Math.min(availW / w, availH / h)));
+      set({
+        viewport: {
+          k,
+          x: left + availW / 2 - cx * k,
+          y: top + availH / 2 - cy * k,
+        },
+      });
+    },
+    focusStation: (id) => {
+      if (!get().map.stations[id]) return;
+      get().selectStation(id);
+      get().focusStations([id]);
+    },
+    focusLine: (id) => {
+      const { map } = get();
+      const line = map.lines[id];
+      if (!line) return;
+      get().selectLine(id);
+      set({ activeLineId: id });
+      const ids = new Set<string>();
+      for (const segment of line.segments) {
+        if (map.stations[segment.from]) ids.add(segment.from);
+        if (map.stations[segment.to]) ids.add(segment.to);
+      }
+      if (ids.size > 0) get().focusStations([...ids]);
+    },
     applyTemplate: (tpl) => {
       const { applyTemplate } = { applyTemplate: (m: MetroMap, t: import("@nodal/core").StationTemplate) => {
         const lines: MetroMap["lines"] = {};
@@ -735,7 +833,14 @@ export const useEditor = create<EditorState>((set, get) => {
         },
       };
       const next = get().stack.dispatch(cmd);
-      set({ map: next, selectedStationId: null, lastActionLabel: cmd.label, toast: "Station deleted" });
+      const journeyPatch =
+        get().journeyFrom === id || get().journeyTo === id
+          ? {
+              ...(get().journeyFrom === id ? { journeyFrom: null } : {}),
+              ...(get().journeyTo === id ? { journeyTo: null } : {}),
+            }
+          : {};
+      set({ map: next, selectedStationId: null, lastActionLabel: cmd.label, toast: "Station deleted", ...journeyPatch });
     },
     renameStation: (id, name, lang = "en") => {
       const s = get().map.stations[id];
@@ -983,6 +1088,9 @@ export const useEditor = create<EditorState>((set, get) => {
         activeLineId: null,
         hiddenLineIds: {},
         viewport: { x: 0, y: 0, k: 1 },
+        journeyOpen: false,
+        journeyFrom: null,
+        journeyTo: null,
         error: null,
         toast: "Map loaded",
       });
@@ -997,6 +1105,9 @@ export const useEditor = create<EditorState>((set, get) => {
         activeLineId: null,
         hiddenLineIds: {},
         viewport: { x: 0, y: 0, k: 1 },
+        journeyOpen: false,
+        journeyFrom: null,
+        journeyTo: null,
         error: null,
         toast: "New map created",
       });
@@ -1014,6 +1125,23 @@ export const useEditor = create<EditorState>((set, get) => {
 export function stationDisplayName(map: MetroMap, id: string): string {
   const s = map.stations[id];
   return s ? displayName(s.name, "Untitled station") : id;
+}
+
+/** Screen size of the canvas area, used by focus helpers. */
+function canvasViewportSize(): { width: number; height: number } {
+  if (typeof window === "undefined") return { width: 800, height: 600 };
+  try {
+    const rect = document.querySelector<SVGSVGElement>(".canvas-svg")?.getBoundingClientRect();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      return { width: rect.width, height: rect.height };
+    }
+  } catch {
+    /* ignore */
+  }
+  return {
+    width: Math.max(320, window.innerWidth - 560),
+    height: Math.max(240, window.innerHeight - 100),
+  };
 }
 
 function translateTransitName(zh: string): string {

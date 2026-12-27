@@ -138,6 +138,9 @@ export const AlignBottomIcon = (p: SVGProps<SVGSVGElement>) => (
 export const RulersIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><path d="M21.3 8.7l-6-6a1 1 0 00-1.4 0l-11.2 11.2a1 1 0 000 1.4l6 6a1 1 0 001.4 0l11.2-11.2a1 1 0 000-1.4z" /><line x1="7.5" y1="10.5" x2="9" y2="12" /><line x1="10.5" y1="7.5" x2="13.5" y2="10.5" /><line x1="13.5" y1="4.5" x2="15" y2="6" /></svg>
 );
+export const RouteIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><circle cx="6" cy="19" r="2.5" /><circle cx="18" cy="5" r="2.5" /><path d="M8.5 19H14a3 3 0 000-6h-4a3 3 0 010-6h5.5" /></svg>
+);
 export const PaletteIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.5-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16c3.3 0 6-2.7 6-6 0-4.4-4.5-8-10-8z" /></svg>
 );
