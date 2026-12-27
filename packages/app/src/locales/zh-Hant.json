@@ -274,5 +274,10 @@
   "ShortcutShiftClick": "加入或移除選取的車站",
   "ShortcutMarquee": "在空白畫布上拖曳以框選車站",
   "ShortcutNudge": "微調所選車站位置（按住 Shift 可加大移動距離）",
-  "SmartGuidesHint": "關閉「對齊網格」後，拖曳時會顯示智慧對齊輔助線。"
+  "SmartGuidesHint": "關閉「對齊網格」後，拖曳時會顯示智慧對齊輔助線。",
+  "ToggleLabels": "顯示標籤",
+  "DockDrawTools": "繪圖工具",
+  "DockActions": "快速操作",
+  "DockViewOptions": "檢視選項",
+  "DockMapTools": "地圖工具"
 }

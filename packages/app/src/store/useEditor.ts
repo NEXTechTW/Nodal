@@ -176,6 +176,7 @@ interface EditorState {
   cursorPos: Vec2 | null;
   hiddenLineIds: Record<string, boolean>;
   bilingualLabels: boolean;
+  showLabels: boolean;
   showTransferBadges: boolean;
   showDPad: boolean;
   copiedStationAttrs: {
@@ -283,6 +284,7 @@ interface EditorState {
   toggleRulers(): void;
   toggleMiniMap(): void;
   toggleBilingual(): void;
+  toggleLabels(): void;
   toggleTransferBadges(): void;
   toggleDPad(): void;
   setShortcutsOpen(open: boolean): void;
@@ -365,6 +367,7 @@ export const useEditor = create<EditorState>((set, get) => {
     cursorPos: null,
     hiddenLineIds: {},
     bilingualLabels: getStoredBool("nodal:bilingual", true),
+    showLabels: getStoredBool("nodal:show_labels", true),
     showTransferBadges: getStoredBool("nodal:transfer_badges", false),
     showDPad: getStoredBool("nodal:show_dpad", false),
     copiedStationAttrs: null,
@@ -693,6 +696,11 @@ export const useEditor = create<EditorState>((set, get) => {
       const next = !get().bilingualLabels;
       try { localStorage.setItem("nodal:bilingual", String(next)); } catch { /* ignore */ }
       set({ bilingualLabels: next, toast: next ? "Bilingual labels: ON" : "Bilingual labels: OFF" });
+    },
+    toggleLabels: () => {
+      const next = !get().showLabels;
+      try { localStorage.setItem("nodal:show_labels", String(next)); } catch { /* ignore */ }
+      set({ showLabels: next, toast: next ? "Labels shown" : "Labels hidden" });
     },
     toggleTransferBadges: () => {
       const next = !get().showTransferBadges;

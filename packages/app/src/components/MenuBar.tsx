@@ -30,6 +30,7 @@ export function MenuBar() {
   const toggleGrid = useEditor((s) => s.toggleGrid);
   const toggleSnap = useEditor((s) => s.toggleSnap);
   const toggleRulers = useEditor((s) => s.toggleRulers);
+  const toggleLabels = useEditor((s) => s.toggleLabels);
   const toggleMiniMap = useEditor((s) => s.toggleMiniMap);
   const toggleBilingual = useEditor((s) => s.toggleBilingual);
   const toggleTransferBadges = useEditor((s) => s.toggleTransferBadges);
@@ -192,6 +193,7 @@ export function MenuBar() {
         { label: L("ToggleGrid"), action: toggleGrid, shortcut: "Ctrl+'" },
         { label: L("ToggleSnap"), action: toggleSnap, shortcut: "Ctrl+;" },
         { label: L("ToggleRulers"), action: toggleRulers, shortcut: "Ctrl+R" },
+        { label: L("ToggleLabels"), action: toggleLabels, shortcut: "L" },
         { label: L("ToggleMiniMap"), action: toggleMiniMap },
         { label: L("ToggleBilingual"), action: toggleBilingual },
         { label: L("ToggleTransferBadges"), action: toggleTransferBadges },

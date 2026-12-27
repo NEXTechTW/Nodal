@@ -274,5 +274,10 @@
   "ShortcutShiftClick": "選択に駅を追加または削除",
   "ShortcutMarquee": "空白をドラッグして駅を範囲選択",
   "ShortcutNudge": "選択した駅を微調整（Shift で大きく移動）",
-  "SmartGuidesHint": "グリッドにスナップをオフにすると、ドラッグ中にスマートガイドが表示されます。"
+  "SmartGuidesHint": "グリッドにスナップをオフにすると、ドラッグ中にスマートガイドが表示されます。",
+  "ToggleLabels": "ラベルを表示",
+  "DockDrawTools": "描画ツール",
+  "DockActions": "クイック操作",
+  "DockViewOptions": "表示オプション",
+  "DockMapTools": "マップツール"
 }

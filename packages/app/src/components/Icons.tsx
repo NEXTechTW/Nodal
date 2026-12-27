@@ -150,3 +150,12 @@ export const RouteIcon = (p: SVGProps<SVGSVGElement>) => (
 export const PaletteIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.5-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16c3.3 0 6-2.7 6-6 0-4.4-4.5-8-10-8z" /></svg>
 );
+export const LanguagesIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><path d="M3 5h7M6.5 3v2M4 5c.4 3.4 2.2 6 5 7.5" /><path d="M9.5 5c-.6 3.4-2.6 6.2-5.5 8" /><path d="M12.5 20l3.5-9 3.5 9" /><path d="M13.7 17h4.6" /></svg>
+);
+export const TransferBadgeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><rect x="2.5" y="7" width="8.5" height="10" rx="2" /><rect x="13" y="7" width="8.5" height="10" rx="2" /><path d="M5 12h3.5M15.5 12H19" /></svg>
+);
+export const CheckCircleIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.6 2.5L16 9.5" /></svg>
+);

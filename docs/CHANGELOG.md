@@ -1,5 +1,7 @@
 # Changelog
 
+0.6: expanded left tool dock with quick actions, view toggles and map panels, plus a show/hide all labels toggle with its own shortcut.
+
 0.5: multi-station selection with shift-click and marquee, group drag, nudge, duplicate and delete, align and distribute controls, and smart alignment guides.
 
 0.4: journey planner with canvas route preview, map check diagnostics, animated SVG export, and labels in all seven languages.

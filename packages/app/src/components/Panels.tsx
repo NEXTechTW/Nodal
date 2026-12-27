@@ -555,6 +555,8 @@ export function PropertiesPanel() {
 
   const bilingualLabels = useEditor((s) => s.bilingualLabels);
   const toggleBilingual = useEditor((s) => s.toggleBilingual);
+  const showLabels = useEditor((s) => s.showLabels);
+  const toggleLabels = useEditor((s) => s.toggleLabels);
   const showTransferBadges = useEditor((s) => s.showTransferBadges);
   const toggleTransferBadges = useEditor((s) => s.toggleTransferBadges);
   const showDPad = useEditor((s) => s.showDPad);
@@ -1867,6 +1869,15 @@ export function PropertiesPanel() {
 
             <CollapsibleSection sectionId="map-features" title={tr("TransitDiagramFeatures")} defaultOpen={true}>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-12)", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={showLabels}
+                    onChange={toggleLabels}
+                  />
+                  <span>{tr("ToggleLabels")}</span>
+                </label>
+
                 <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-12)", cursor: "pointer" }}>
                   <input
                     type="checkbox"

@@ -557,6 +557,8 @@ export function Canvas() {
   const planJourneyFrom = useEditor((s) => s.planJourneyFrom);
   const planJourneyTo = useEditor((s) => s.planJourneyTo);
   const bilingualLabels = useEditor((s) => s.bilingualLabels);
+  const showLabels = useEditor((s) => s.showLabels);
+  const toggleLabels = useEditor((s) => s.toggleLabels);
   const showTransferBadges = useEditor((s) => s.showTransferBadges);
   const showDPad = useEditor((s) => s.showDPad);
   const panBy = useEditor((s) => s.panBy);
@@ -866,6 +868,7 @@ export function Canvas() {
       else if (k === "h") setTool("pan");
       else if (k === "m") setTool("measure");
       else if (k === "t") setTool("label");
+      else if (k === "l") toggleLabels();
       else if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
         const s = useEditor.getState();
         const step = e.shiftKey ? 20 : 5;
@@ -942,7 +945,7 @@ export function Canvas() {
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onBlur);
     };
-  }, [setTool, selectStation, selectLabel, undo, redo, toggleGrid, toggleSnap, toggleRulers, zoomFit, zoomIn, zoomOut, setShortcutsOpen]);
+  }, [setTool, selectStation, selectLabel, undo, redo, toggleGrid, toggleSnap, toggleRulers, toggleLabels, zoomFit, zoomIn, zoomOut, setShortcutsOpen]);
 
   // Cache the canvas rect so pointer moves do not force a layout read.
   const measureCanvas = useCallback(() => {
@@ -1796,7 +1799,7 @@ export function Canvas() {
               selected={selectedStationSet.has(s.id)}
               hovered={s.id === hoverStation}
               connectTool={tool === "connect"}
-              labels={stationLabels[s.id] ?? EMPTY_LABELS}
+              labels={showLabels ? stationLabels[s.id] ?? EMPTY_LABELS : EMPTY_LABELS}
               lines={stationIndex.visibleLines[s.id] ?? EMPTY_LINES}
               showTransferBadges={showTransferBadges}
               zoom={viewport.k}
@@ -1825,7 +1828,7 @@ export function Canvas() {
             const a = map.stations[tr.from];
             const b = map.stations[tr.to];
             if (!a || !b) return null;
-            const labelText = tr.label ? displayName(tr.label, "", map.style.labelLanguage) : "";
+            const labelText = showLabels && tr.label ? displayName(tr.label, "", map.style.labelLanguage) : "";
             return (
               <g key={tr.id} style={{ pointerEvents: "none" }}>
                 <line
@@ -1857,7 +1860,7 @@ export function Canvas() {
           })}
 
           {/* Standalone labels (rich customizable text) */}
-          {Object.values(map.labels).map((lb) => {
+          {showLabels && Object.values(map.labels).map((lb) => {
             const raw = displayName(lb.text, "", map.style.labelLanguage);
             if (!raw.trim()) return null;
             const pos = dragLabelPos[lb.id] ?? lb.position;
@@ -1996,7 +1999,7 @@ export function Canvas() {
           )}
 
           {/* Line Labels */}
-          {Object.values(map.lines).map((line) => {
+          {showLabels && Object.values(map.lines).map((line) => {
             if (hiddenLineIds[line.id]) return null;
             if (!displayName(line.name, "", map.style.labelLanguage).trim()) return null;
             const seg = line.segments[0];

@@ -225,6 +225,80 @@ test("distribute spaces selected stations and smart guides snap a drag", async (
   expect(errors).toEqual([]);
 });
 
+test("tool dock exposes quick actions, view toggles and map panels", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  const dock = page.getByRole("navigation", { name: "Tools" });
+
+  // Duplicate is disabled until a station is selected.
+  const duplicate = dock.getByRole("button", { name: /Duplicate selection/ });
+  await expect(duplicate).toBeDisabled();
+  await expect(page.locator("g[data-station]")).toHaveCount(8);
+
+  // Label visibility toggles from the dock and with the L shortcut.
+  const s1 = page.locator('g[data-station="s1"]');
+  await expect(s1.locator(":scope > text").first()).toBeVisible();
+  const labelsButton = dock.getByRole("button", { name: /Show labels/ });
+  await expect(labelsButton).toHaveAttribute("aria-pressed", "true");
+  await labelsButton.click();
+  await expect(labelsButton).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("g[data-station] > text")).toHaveCount(0);
+  await page.keyboard.press("l");
+  await expect(labelsButton).toHaveAttribute("aria-pressed", "true");
+  await expect(s1.locator(":scope > text").first()).toBeVisible();
+
+  // View toggles stay in sync with their state.
+  const navigator = dock.getByRole("button", { name: "Show navigator" });
+  await navigator.click();
+  await expect(page.locator(".mini-map")).toBeVisible();
+  await expect(navigator).toHaveAttribute("aria-pressed", "true");
+  await navigator.click();
+  await expect(page.locator(".mini-map")).toHaveCount(0);
+
+  const bilingual = dock.getByRole("button", { name: "Show bilingual labels" });
+  await expect(bilingual).toHaveAttribute("aria-pressed", "true");
+  await bilingual.click();
+  await expect(bilingual).toHaveAttribute("aria-pressed", "false");
+  await bilingual.click();
+
+  const badges = dock.getByRole("button", { name: "Show transfer badges" });
+  await badges.click();
+  await expect(badges).toHaveAttribute("aria-pressed", "true");
+  await badges.click();
+
+  // Quick actions and panel shortcuts.
+  await dock.getByRole("button", { name: "Fix label overlaps" }).click();
+  await expect(page.getByRole("status")).toContainText("Labels arranged");
+  await dock.getByRole("button", { name: "Alignment Tools" }).click();
+  await expect(page.locator(".panel-tab").filter({ hasText: "Align" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".panel-section-header").filter({ hasText: "Alignment Tools" })).toHaveAttribute("aria-expanded", "true");
+  await dock.getByRole("button", { name: "Map check" }).click();
+  await expect(page.locator(".panel-tab").filter({ hasText: "Appearance" })).toHaveAttribute("aria-selected", "true");
+
+  const journey = dock.getByRole("button", { name: /Open journey planner/ });
+  await journey.click();
+  await expect(page.getByRole("region", { name: "Journey planner" })).toBeVisible();
+  await expect(journey).toHaveAttribute("aria-pressed", "true");
+  await journey.click();
+  await expect(page.getByRole("region", { name: "Journey planner" })).toHaveCount(0);
+
+  await dock.getByRole("button", { name: /Keyboard Shortcuts/ }).click();
+  await expect(page.getByRole("dialog", { name: "Keyboard Shortcuts" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Keyboard Shortcuts" })).toHaveCount(0);
+
+  // Duplicating from the dock works once a station is selected.
+  const box = await s1.locator(":scope > circle").first().boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect(duplicate).toBeEnabled();
+  await duplicate.click();
+  await expect(page.locator("g[data-station]")).toHaveCount(9);
+  expect(errors).toEqual([]);
+});
+
 test("journey planner previews a route and highlights it on the canvas", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();

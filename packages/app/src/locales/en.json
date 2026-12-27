@@ -274,5 +274,10 @@
   "ShortcutShiftClick": "Add or remove a station from the selection",
   "ShortcutMarquee": "Drag on empty canvas to select stations",
   "ShortcutNudge": "Nudge selected stations (Shift for larger steps)",
-  "SmartGuidesHint": "Turn off Snap to grid to see smart alignment guides while dragging."
+  "SmartGuidesHint": "Turn off Snap to grid to see smart alignment guides while dragging.",
+  "ToggleLabels": "Show labels",
+  "DockDrawTools": "Drawing tools",
+  "DockActions": "Quick actions",
+  "DockViewOptions": "View options",
+  "DockMapTools": "Map tools"
 }

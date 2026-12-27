@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { t } from "../i18n.js";
 import { useEditor } from "../store/useEditor.js";
 import { CloseIcon, KeyboardIcon } from "./Icons.js";
@@ -8,6 +9,18 @@ export function KeyboardShortcuts() {
   const uiLang = useEditor((s) => s.uiLang);
   const tr = (k: string) => t(uiLang, k);
 
+  useEffect(() => {
+    if (!shortcutsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setShortcutsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [shortcutsOpen, setShortcutsOpen]);
+
   if (!shortcutsOpen) return null;
 
   const shortcuts: { key: string; desc: string; category: string }[] = [
@@ -15,6 +28,9 @@ export function KeyboardShortcuts() {
     { key: "A", desc: tr("ToolAddStation"), category: tr("View") },
     { key: "C", desc: tr("ToolConnect"), category: tr("View") },
     { key: "H", desc: tr("ToolPan"), category: tr("View") },
+    { key: "M", desc: tr("ToolMeasure"), category: tr("View") },
+    { key: "T", desc: tr("ToolLabel"), category: tr("View") },
+    { key: "L", desc: tr("ToggleLabels"), category: tr("View") },
     { key: "Shift + Click", desc: tr("ShortcutShiftClick"), category: tr("Edit") },
     { key: "Drag", desc: tr("ShortcutMarquee"), category: tr("Edit") },
     { key: "Arrow Keys", desc: tr("ShortcutNudge"), category: tr("Edit") },
@@ -32,10 +48,17 @@ export function KeyboardShortcuts() {
     { key: "Ctrl + '", desc: tr("ToggleGrid"), category: tr("View") },
     { key: "Ctrl + ;", desc: tr("ToggleSnap"), category: tr("View") },
     { key: "Ctrl + R", desc: tr("ToggleRulers"), category: tr("View") },
+    { key: "?", desc: tr("KeyboardShortcutsTitle"), category: tr("View") },
   ];
 
   return (
-    <div className="kbd-overlay" role="dialog" aria-modal="true" onClick={() => setShortcutsOpen(false)}>
+    <div
+      className="kbd-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tr("KeyboardShortcutsTitle")}
+      onClick={() => setShortcutsOpen(false)}
+    >
       <div className="kbd-panel" onClick={(e) => e.stopPropagation()}>
         <div className="kbd-head">
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

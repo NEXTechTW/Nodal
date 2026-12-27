@@ -274,5 +274,10 @@
   "ShortcutShiftClick": "선택에 역 추가 또는 제거",
   "ShortcutMarquee": "빈 캔버스를 끌어 역 범위 선택",
   "ShortcutNudge": "선택한 역 미세 이동 (Shift로 더 크게 이동)",
-  "SmartGuidesHint": "격자에 맞추기를 끄면 끌 때 스마트 정렬 가이드가 표시됩니다."
+  "SmartGuidesHint": "격자에 맞추기를 끄면 끌 때 스마트 정렬 가이드가 표시됩니다.",
+  "ToggleLabels": "라벨 표시",
+  "DockDrawTools": "그리기 도구",
+  "DockActions": "빠른 작업",
+  "DockViewOptions": "보기 옵션",
+  "DockMapTools": "지도 도구"
 }

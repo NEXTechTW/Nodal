@@ -274,5 +274,10 @@
   "ShortcutShiftClick": "添加或移除所选车站",
   "ShortcutMarquee": "在空白画布上拖动以框选车站",
   "ShortcutNudge": "微调所选车站位置（按住 Shift 可加大步长）",
-  "SmartGuidesHint": "关闭“对齐网格”后，拖动时会显示智能对齐辅助线。"
+  "SmartGuidesHint": "关闭“对齐网格”后，拖动时会显示智能对齐辅助线。",
+  "ToggleLabels": "显示标签",
+  "DockDrawTools": "绘图工具",
+  "DockActions": "快速操作",
+  "DockViewOptions": "视图选项",
+  "DockMapTools": "地图工具"
 }

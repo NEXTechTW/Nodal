@@ -408,3 +408,17 @@ describe("journey planner state", () => {
     expect(useEditor.getState().selectedStationId).toBe("b");
   });
 });
+
+describe("label visibility toggle", () => {
+  it("toggles labels without adding an undo step", () => {
+    const s = useEditor.getState();
+    const historyBefore = s.stack.history().length;
+    expect(s.showLabels).toBe(true);
+    s.toggleLabels();
+    expect(useEditor.getState().showLabels).toBe(false);
+    expect(useEditor.getState().toast).toBe("Labels hidden");
+    expect(useEditor.getState().stack.history().length).toBe(historyBefore);
+    s.toggleLabels();
+    expect(useEditor.getState().showLabels).toBe(true);
+  });
+});
