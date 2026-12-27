@@ -7,10 +7,12 @@ import {
   lineChains,
   displayName,
   roundedSvgPath,
+  snapPositionsToGuides,
   stationLabelLines,
   type Line,
   type Station,
   type StationLabelLine,
+  type StationMove,
   type StationSymbol,
   type Vec2,
 } from "@nodal/core";
@@ -22,10 +24,17 @@ import { TRANSIT_PALETTE } from "../palette.js";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu.js";
 import {
   AddStationIcon,
+  AlignBottomIcon,
+  AlignCenterIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  AlignTopIcon,
   CloseIcon,
   CompassIcon,
   ConnectIcon,
   CopyIcon,
+  DistributeHorizontalIcon,
+  DistributeVerticalIcon,
   DuplicateIcon,
   EyeIcon,
   EyeOffIcon,
@@ -43,7 +52,7 @@ import {
 } from "./Icons.js";
 
 interface DragState {
-  kind: "pan" | "move" | "move-label" | "connect" | "none";
+  kind: "pan" | "move" | "move-label" | "connect" | "marquee" | "none";
   startClient: Vec2;
   startViewport: { x: number; y: number };
   stationId: string | null;
@@ -51,6 +60,24 @@ interface DragState {
   startStationPos: Vec2 | null;
   currentMap: Vec2 | null;
   moved: boolean;
+  dragIds?: string[];
+  startPositions?: Record<string, Vec2>;
+  currentPositions?: Record<string, Vec2>;
+  marqueeStart?: Vec2;
+  marqueeAdditive?: boolean;
+  baseSelection?: string[];
+}
+
+function emptyDrag(): DragState {
+  return {
+    kind: "none",
+    startClient: { x: 0, y: 0 },
+    startViewport: { x: 0, y: 0 },
+    stationId: null,
+    startStationPos: null,
+    currentMap: null,
+    moved: false,
+  };
 }
 
 function toMapCoords(client: Vec2, rect: DOMRect, vp: { x: number; y: number; k: number }): Vec2 {
@@ -206,6 +233,7 @@ const StationMarker = memo(function StationMarker({
   symbol,
   journeyDimmed,
   onMenu,
+  onRename,
 }: {
   station: Station;
   pos: Vec2;
@@ -222,6 +250,7 @@ const StationMarker = memo(function StationMarker({
   symbol: StationSymbol | undefined;
   journeyDimmed: boolean;
   onMenu: (id: string, e: React.MouseEvent) => void;
+  onRename: (id: string) => void;
 }) {
   const selectionExtent =
     (symbol ? radius * 2.5 : radius + (station.kind === "interchange" ? 7 : 2)) + 5 / zoom;
@@ -236,6 +265,10 @@ const StationMarker = memo(function StationMarker({
         e.preventDefault();
         e.stopPropagation();
         onMenu(station.id, e);
+      }}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        onRename(station.id);
       }}
       opacity={journeyDimmed ? 0.28 : 1}
       style={{
@@ -372,13 +405,13 @@ function DPadController({
   zoomFit,
   selectedStationId,
   deleteSelectedStation,
-  duplicateStation,
+  duplicateSelection,
 }: {
   panBy: (dx: number, dy: number) => void;
   zoomFit: () => void;
   selectedStationId: string | null;
   deleteSelectedStation: () => void;
-  duplicateStation: (id: string) => void;
+  duplicateSelection: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const step = 80;
@@ -452,7 +485,7 @@ function DPadController({
           type="button"
           className="dpad-action-btn"
           disabled={!selectedStationId}
-          onClick={() => selectedStationId && duplicateStation(selectedStationId)}
+          onClick={duplicateSelection}
           title="Duplicate Station (Ctrl+D)"
         >
           <DuplicateIcon />
@@ -485,15 +518,19 @@ export function Canvas() {
   const viewport = useEditor((s) => s.viewport);
   const setViewport = useEditor((s) => s.setViewport);
   const selectedStationId = useEditor((s) => s.selectedStationId);
+  const selectedStationIds = useEditor((s) => s.selectedStationIds);
   const selectedLabelId = useEditor((s) => s.selectedLabelId);
   const selectLabel = useEditor((s) => s.selectLabel);
   const moveLabel = useEditor((s) => s.moveLabel);
-  const duplicateLabel = useEditor((s) => s.duplicateLabel);
   const activeLineId = useEditor((s) => s.activeLineId);
   const addStation = useEditor((s) => s.addStation);
-  const duplicateStation = useEditor((s) => s.duplicateStation);
-  const moveStation = useEditor((s) => s.moveStation);
+  const moveStations = useEditor((s) => s.moveStations);
   const selectStation = useEditor((s) => s.selectStation);
+  const toggleStationSelection = useEditor((s) => s.toggleStationSelection);
+  const selectStations = useEditor((s) => s.selectStations);
+  const duplicateSelectedStations = useEditor((s) => s.duplicateSelectedStations);
+  const alignSelectedStations = useEditor((s) => s.alignSelectedStations);
+  const distributeSelectedStations = useEditor((s) => s.distributeSelectedStations);
   const connectStations = useEditor((s) => s.connectStations);
   const setTool = useEditor((s) => s.setTool);
   const setToast = useEditor((s) => s.setToast);
@@ -554,26 +591,29 @@ export function Canvas() {
   const svgRef = useRef<SVGSVGElement>(null);
   const canvasRect = useRef<DOMRect | null>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 800, height: 600 });
-  const dragRef = useRef<DragState>({
-    kind: "none",
-    startClient: { x: 0, y: 0 },
-    startViewport: { x: 0, y: 0 },
-    stationId: null,
-    startStationPos: null,
-    currentMap: null,
-    moved: false,
-  });
+  const dragRef = useRef<DragState>(emptyDrag());
 
   const [connectPreview, setConnectPreview] = useState<Vec2 | null>(null);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [dragStationPos, setDragStationPos] = useState<Record<string, Vec2>>({});
   const [dragLabelPos, setDragLabelPos] = useState<Record<string, Vec2>>({});
+  const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({
+    x: null,
+    y: null,
+  });
+  const [marqueeRect, setMarqueeRect] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const [shiftDown, setShiftDown] = useState(false);
   const [hoverStation, setHoverStation] = useState<string | null>(null);
   const [cursorScreen, setCursorScreen] = useState<Vec2>({ x: 0, y: 0 });
 
   const stationCount = Object.keys(map.stations).length;
+  const selectedStationSet = useMemo(() => new Set(selectedStationIds), [selectedStationIds]);
 
   // Geometry only changes when the map or corner radius changes, so keep it
   // out of the pointer-move hot path. Corner radius lives in map.style, the
@@ -591,6 +631,29 @@ export function Canvas() {
     }
     return { ...map, stations };
   }, [map, dragStationPos]);
+  const selectionBounds = useMemo(() => {
+    if (selectedStationIds.length < 2) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const id of selectedStationIds) {
+      const station = effectiveMap.stations[id];
+      if (!station) continue;
+      minX = Math.min(minX, station.position.x);
+      minY = Math.min(minY, station.position.y);
+      maxX = Math.max(maxX, station.position.x);
+      maxY = Math.max(maxY, station.position.y);
+    }
+    if (!Number.isFinite(minX)) return null;
+    const pad = map.style.stationRadius + 14;
+    return {
+      x: minX - pad,
+      y: minY - pad,
+      width: maxX - minX + pad * 2,
+      height: maxY - minY + pad * 2,
+    };
+  }, [effectiveMap, selectedStationIds, map.style.stationRadius]);
   const linePaths = useMemo(() => {
     const paths: Record<string, string[]> = {};
     for (const line of Object.values(effectiveMap.lines)) {
@@ -755,11 +818,16 @@ export function Canvas() {
           redo();
           return;
         }
+        if (k === "a") {
+          e.preventDefault();
+          useEditor.getState().selectAllStations();
+          return;
+        }
         if (k === "d") {
           e.preventDefault();
           const s = useEditor.getState();
-          if (s.selectedStationId) duplicateStation(s.selectedStationId);
-          else if (s.selectedLabelId) duplicateLabel(s.selectedLabelId);
+          if (s.selectedStationIds.length > 0 || s.selectedStationId) s.duplicateSelectedStations();
+          else if (s.selectedLabelId) s.duplicateLabel(s.selectedLabelId);
           return;
         }
         if (k === "'") {
@@ -803,12 +871,14 @@ export function Canvas() {
         const step = e.shiftKey ? 20 : 5;
         const dx = k === "arrowleft" ? -step : k === "arrowright" ? step : 0;
         const dy = k === "arrowup" ? -step : k === "arrowdown" ? step : 0;
-        if (s.selectedStationId) {
-          const st = s.map.stations[s.selectedStationId];
-          if (st) {
-            s.setStationPosition(s.selectedStationId, { x: st.position.x + dx, y: st.position.y + dy });
-            e.preventDefault();
-          }
+        const stationIds = s.selectedStationIds.length
+          ? s.selectedStationIds
+          : s.selectedStationId
+            ? [s.selectedStationId]
+            : [];
+        if (stationIds.some((id) => Boolean(s.map.stations[id]))) {
+          s.nudgeSelectedStations(dx, dy);
+          e.preventDefault();
         } else if (s.selectedLabelId) {
           const lb = s.map.labels[s.selectedLabelId];
           if (lb) {
@@ -828,26 +898,21 @@ export function Canvas() {
         setShortcutsOpen(true);
       } else if (k === "delete" || k === "backspace") {
         const s = useEditor.getState();
-        if (s.selectedStationId) s.deleteSelectedStation();
+        if (s.selectedStationIds.length > 0 || s.selectedStationId) s.deleteSelectedStation();
         else if (s.selectedLabelId) s.deleteSelectedLabel();
       } else if (k === "escape") {
         selectStation(null);
         selectLabel(null);
+        useEditor.getState().selectLine(null);
         setConnectFrom(null);
         if (useEditor.getState().journeyOpen) useEditor.getState().closeJourney();
         // Cancel everything in flight: a station/connect drag must not
         // continue (or commit on pointer-up) after Escape.
-        dragRef.current = {
-          kind: "none",
-          startClient: { x: 0, y: 0 },
-          startViewport: { x: 0, y: 0 },
-          stationId: null,
-          startStationPos: null,
-          currentMap: null,
-          moved: false,
-        };
+        dragRef.current = emptyDrag();
         setDragStationPos({});
         setConnectPreview(null);
+        setGuides({ x: null, y: null });
+        setMarqueeRect(null);
       } else if (e.key === " ") {
         setSpaceDown(true);
         e.preventDefault();
@@ -877,7 +942,7 @@ export function Canvas() {
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onBlur);
     };
-  }, [setTool, selectStation, duplicateStation, undo, redo, toggleGrid, toggleSnap, toggleRulers, zoomFit, zoomIn, zoomOut, setShortcutsOpen]);
+  }, [setTool, selectStation, selectLabel, undo, redo, toggleGrid, toggleSnap, toggleRulers, zoomFit, zoomIn, zoomOut, setShortcutsOpen]);
 
   // Cache the canvas rect so pointer moves do not force a layout read.
   const measureCanvas = useCallback(() => {
@@ -913,15 +978,27 @@ export function Canvas() {
     [viewport],
   );
 
-  const openStationMenu = useCallback(
-    (id: string, e: React.MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      selectStation(id);
-      setMenu({ kind: "station", id, x: e.clientX, y: e.clientY });
-    },
-    [selectStation],
-  );
+  const openStationMenu = useCallback((id: string, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const state = useEditor.getState();
+    if (!state.selectedStationIds.includes(id)) state.selectStation(id);
+    setMenu({ kind: "station", id, x: e.clientX, y: e.clientY });
+  }, []);
+
+  const renameStationFromCanvas = useCallback((id: string) => {
+    const state = useEditor.getState();
+    state.selectStation(id);
+    state.setPropertiesTab("props");
+    state.setSectionOpen("station-identity", true);
+    setTimeout(() => {
+      const input = document.getElementById("nodal-station-name-input") as HTMLInputElement | null;
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }, 30);
+  }, []);
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button === 2) return;
@@ -991,15 +1068,36 @@ export function Canvas() {
         };
         return;
       }
-      selectStation(hit.id);
+      if (e.shiftKey) {
+        toggleStationSelection(hit.id);
+        return;
+      }
+      const state = useEditor.getState();
+      const currentSelection = state.selectedStationIds.filter((id) => Boolean(map.stations[id]));
+      const alreadySelected = currentSelection.includes(hit.id);
+      const dragIds = alreadySelected ? currentSelection : [hit.id];
+      if (!alreadySelected) selectStation(hit.id);
+      const startPositions: Record<string, Vec2> = {};
+      for (const id of dragIds) {
+        const station = map.stations[id];
+        if (station) startPositions[id] = { ...station.position };
+      }
+      if (!startPositions[hit.id]) return;
+      const currentPositions: Record<string, Vec2> = {};
+      for (const [id, position] of Object.entries(startPositions)) {
+        currentPositions[id] = { ...position };
+      }
       dragRef.current = {
         kind: "move",
         startClient: client,
         startViewport: { x: viewport.x, y: viewport.y },
         stationId: hit.id,
-        startStationPos: { ...map.stations[hit.id]!.position },
+        startStationPos: { ...startPositions[hit.id]! },
         currentMap: mapPt,
         moved: false,
+        dragIds,
+        startPositions,
+        currentPositions,
       };
       return;
     }
@@ -1009,6 +1107,22 @@ export function Canvas() {
       // addStation selects the new station; keep it selected so its settings
       // stay open instead of immediately clearing the selection.
       addStation(pos);
+      return;
+    }
+
+    if (tool === "select" && !effectivePan) {
+      dragRef.current = {
+        kind: "marquee",
+        startClient: client,
+        startViewport: { x: viewport.x, y: viewport.y },
+        stationId: null,
+        startStationPos: null,
+        currentMap: mapPt,
+        moved: false,
+        marqueeStart: { ...mapPt },
+        marqueeAdditive: e.shiftKey,
+        baseSelection: useEditor.getState().selectedStationIds,
+      };
       return;
     }
 
@@ -1062,7 +1176,7 @@ export function Canvas() {
         setViewport({ x: d.startViewport.x + dx, y: d.startViewport.y + dy });
         d.moved = true;
       }
-    } else if (d.kind === "move" && d.stationId && d.startStationPos) {
+    } else if (d.kind === "move" && d.stationId && d.startPositions) {
       if (!d.moved && Math.abs(client.x - d.startClient.x) + Math.abs(client.y - d.startClient.y) < 3) {
         return;
       }
@@ -1076,12 +1190,55 @@ export function Canvas() {
         else dxMap = 0;
       }
 
-      let pos = { x: d.startStationPos.x + dxMap, y: d.startStationPos.y + dyMap };
+      const anchorStart = d.startPositions[d.stationId];
+      if (!anchorStart) return;
       if (snapToGrid) {
-        pos = gridSnap(pos, map.style.gridStep / 2);
+        const snapped = gridSnap(
+          { x: anchorStart.x + dxMap, y: anchorStart.y + dyMap },
+          map.style.gridStep / 2,
+        );
+        dxMap = snapped.x - anchorStart.x;
+        dyMap = snapped.y - anchorStart.y;
       }
-      setDragStationPos({ [d.stationId]: pos });
-      d.currentMap = pos;
+
+      const nextPositions: Record<string, Vec2> = {};
+      for (const [id, start] of Object.entries(d.startPositions)) {
+        nextPositions[id] = { x: start.x + dxMap, y: start.y + dyMap };
+      }
+
+      if (!snapToGrid) {
+        const others = Object.values(map.stations)
+          .filter((station) => !(station.id in d.startPositions!))
+          .map((station) => station.position);
+        const snap = snapPositionsToGuides(nextPositions, others, 6 / viewport.k);
+        if (snap.dx !== 0 || snap.dy !== 0) {
+          for (const id of Object.keys(nextPositions)) {
+            const point = nextPositions[id]!;
+            nextPositions[id] = { x: point.x + snap.dx, y: point.y + snap.dy };
+          }
+        }
+        setGuides((prev) =>
+          prev.x === snap.x && prev.y === snap.y ? prev : { x: snap.x, y: snap.y },
+        );
+      } else {
+        setGuides((prev) => (prev.x === null && prev.y === null ? prev : { x: null, y: null }));
+      }
+
+      setDragStationPos(nextPositions);
+      d.currentPositions = nextPositions;
+      d.currentMap = nextPositions[d.stationId] ?? null;
+    } else if (d.kind === "marquee" && d.marqueeStart) {
+      if (!d.moved && Math.abs(client.x - d.startClient.x) + Math.abs(client.y - d.startClient.y) < 3) {
+        return;
+      }
+      d.moved = true;
+      d.currentMap = mapPt;
+      setMarqueeRect({
+        x: Math.min(d.marqueeStart.x, mapPt.x),
+        y: Math.min(d.marqueeStart.y, mapPt.y),
+        width: Math.abs(mapPt.x - d.marqueeStart.x),
+        height: Math.abs(mapPt.y - d.marqueeStart.y),
+      });
     } else if (d.kind === "move-label" && d.labelId && d.startStationPos) {
       if (!d.moved && Math.abs(client.x - d.startClient.x) + Math.abs(client.y - d.startClient.y) < 3) {
         return;
@@ -1110,13 +1267,47 @@ export function Canvas() {
     const client = { x: e.clientX, y: e.clientY };
     const mapPt = getRectMap(client);
 
-    if (d.kind === "move" && d.stationId && d.currentMap) {
-      if (d.moved) {
-        const final = snapToGrid ? gridSnap(d.currentMap, map.style.gridStep / 2) : d.currentMap;
-        moveStation(d.stationId, final);
+    if (d.kind === "move" && d.stationId) {
+      if (d.moved && d.currentPositions && d.startPositions) {
+        const moves: StationMove[] = [];
+        for (const [id, from] of Object.entries(d.startPositions)) {
+          const to = d.currentPositions[id];
+          if (!to) continue;
+          if (to.x === from.x && to.y === from.y) continue;
+          moves.push({ id, from: { ...from }, to: { ...to } });
+        }
+        if (moves.length > 0) moveStations(moves);
+      } else if (!d.moved) {
+        const state = useEditor.getState();
+        // Clicking one member of a multi-selection narrows it to that station.
+        if (state.selectedStationIds.length > 1) selectStation(d.stationId);
       }
       setDragStationPos({});
-      selectStation(d.stationId);
+      setGuides({ x: null, y: null });
+    } else if (d.kind === "marquee" && d.marqueeStart) {
+      if (d.moved) {
+        const minX = Math.min(d.marqueeStart.x, mapPt.x);
+        const maxX = Math.max(d.marqueeStart.x, mapPt.x);
+        const minY = Math.min(d.marqueeStart.y, mapPt.y);
+        const maxY = Math.max(d.marqueeStart.y, mapPt.y);
+        const hits = Object.values(map.stations)
+          .filter(
+            (station) =>
+              station.position.x >= minX &&
+              station.position.x <= maxX &&
+              station.position.y >= minY &&
+              station.position.y <= maxY,
+          )
+          .map((station) => station.id);
+        if (d.marqueeAdditive) {
+          selectStations([...new Set([...(d.baseSelection ?? []), ...hits])]);
+        } else {
+          selectStations(hits);
+        }
+      } else {
+        selectStation(null);
+      }
+      setMarqueeRect(null);
     } else if (d.kind === "move-label" && d.labelId && d.currentMap) {
       if (d.moved) {
         const final = snapToGrid ? gridSnap(d.currentMap, map.style.gridStep / 2) : d.currentMap;
@@ -1142,16 +1333,10 @@ export function Canvas() {
       if (tool === "select") selectStation(null);
     }
 
-    dragRef.current = {
-      kind: "none",
-      startClient: { x: 0, y: 0 },
-      startViewport: { x: 0, y: 0 },
-      stationId: null,
-      startStationPos: null,
-      currentMap: null,
-      moved: false,
-    };
+    dragRef.current = emptyDrag();
     setConnectPreview(null);
+    setGuides({ x: null, y: null });
+    setMarqueeRect(null);
   };
 
   // Wheel zoom must preventDefault, so it cannot be React's passive listener.
@@ -1187,14 +1372,24 @@ export function Canvas() {
       const station = map.stations[menu.id];
       if (!station) return [];
       const hasChinese = Boolean(station.name["zh-TW"] || station.name["zh"]);
+      const multiSelected =
+        selectedStationIds.length > 1 && selectedStationIds.includes(station.id);
       return [
-        { id: "title", header: true, label: displayName(station.name, tr("Station")) },
+        {
+          id: "title",
+          header: true,
+          label: multiSelected
+            ? tr("SelectedStationsCount").replace("{count}", String(selectedStationIds.length))
+            : displayName(station.name, tr("Station")),
+        },
         {
           id: "duplicate",
-          label: tr("Duplicate"),
+          label: multiSelected ? tr("DuplicateSelection") : tr("Duplicate"),
           icon: <DuplicateIcon />,
           shortcut: "Ctrl+D",
-          onSelect: () => duplicateStation(station.id),
+          onSelect: () => {
+            duplicateSelectedStations();
+          },
         },
         {
           id: "connect",
@@ -1244,7 +1439,7 @@ export function Canvas() {
           id: "delete",
           separatorBefore: true,
           danger: true,
-          label: tr("Delete"),
+          label: multiSelected ? tr("DeleteSelected") : tr("Delete"),
           icon: <TrashIcon />,
           shortcut: "Del",
           onSelect: deleteSelectedStation,
@@ -1574,6 +1769,22 @@ export function Canvas() {
             </g>
           )}
 
+          {selectionBounds && (
+            <rect
+              className="selection-bounds"
+              x={selectionBounds.x}
+              y={selectionBounds.y}
+              width={selectionBounds.width}
+              height={selectionBounds.height}
+              fill="var(--color-accent)"
+              fillOpacity={0.06}
+              stroke="var(--color-accent)"
+              strokeWidth={1.25 / viewport.k}
+              strokeDasharray={`${5 / viewport.k} ${4 / viewport.k}`}
+              pointerEvents="none"
+            />
+          )}
+
           {/* Transit Stations */}
           {Object.values(map.stations).map((s) => (
             <StationMarker
@@ -1582,7 +1793,7 @@ export function Canvas() {
               pos={dragStationPos[s.id] ?? s.position}
               radius={map.style.stationRadius}
               stroke={stationIndex.colors[s.id] ?? "#1e1e1e"}
-              selected={s.id === selectedStationId}
+              selected={selectedStationSet.has(s.id)}
               hovered={s.id === hoverStation}
               connectTool={tool === "connect"}
               labels={stationLabels[s.id] ?? EMPTY_LABELS}
@@ -1593,6 +1804,7 @@ export function Canvas() {
               symbol={s.symbolId ? map.stationSymbols?.[s.symbolId] : undefined}
               journeyDimmed={journeyActive && !journeyStationIds.has(s.id)}
               onMenu={openStationMenu}
+              onRename={renameStationFromCanvas}
             />
           ))}
 
@@ -1789,8 +2001,8 @@ export function Canvas() {
             if (!displayName(line.name, "", map.style.labelLanguage).trim()) return null;
             const seg = line.segments[0];
             if (!seg) return null;
-            const a = map.stations[seg.from];
-            const b = map.stations[seg.to];
+            const a = effectiveMap.stations[seg.from];
+            const b = effectiveMap.stations[seg.to];
             if (!a || !b) return null;
             const mid = {
               x: (a.position.x + b.position.x) / 2,
@@ -1818,6 +2030,53 @@ export function Canvas() {
               </text>
             );
           })}
+
+          {/* Smart alignment guides while dragging */}
+          {guides.x !== null && (
+            <line
+              className="smart-guide smart-guide-vertical"
+              data-guide="x"
+              x1={guides.x}
+              y1={-6000}
+              x2={guides.x}
+              y2={6000}
+              stroke="var(--color-accent)"
+              strokeWidth={1 / viewport.k}
+              strokeDasharray={`${4 / viewport.k} ${4 / viewport.k}`}
+              pointerEvents="none"
+            />
+          )}
+          {guides.y !== null && (
+            <line
+              className="smart-guide smart-guide-horizontal"
+              data-guide="y"
+              x1={-6000}
+              y1={guides.y}
+              x2={6000}
+              y2={guides.y}
+              stroke="var(--color-accent)"
+              strokeWidth={1 / viewport.k}
+              strokeDasharray={`${4 / viewport.k} ${4 / viewport.k}`}
+              pointerEvents="none"
+            />
+          )}
+
+          {/* Marquee selection rectangle */}
+          {marqueeRect && (
+            <rect
+              className="selection-marquee"
+              x={marqueeRect.x}
+              y={marqueeRect.y}
+              width={marqueeRect.width}
+              height={marqueeRect.height}
+              fill="var(--color-accent)"
+              fillOpacity={0.08}
+              stroke="var(--color-accent)"
+              strokeWidth={1.5 / viewport.k}
+              strokeDasharray={`${6 / viewport.k} ${4 / viewport.k}`}
+              pointerEvents="none"
+            />
+          )}
         </g>
       </svg>
 
@@ -1835,7 +2094,116 @@ export function Canvas() {
       {journeyOpen && <JourneyPlanner result={journeyResult} />}
 
       {/* Floating contextual toolbar */}
-      {selectedStation && (
+      {selectedStationIds.length > 1 ? (
+        <div
+          className="ctx-toolbar"
+          role="toolbar"
+          aria-label={tr("SelectedStationsActions")}
+          data-multi-selection={selectedStationIds.length}
+        >
+          <span className="ctx-label">
+            {tr("SelectedStationsCount").replace("{count}", String(selectedStationIds.length))}
+          </span>
+          <div className="ctx-sep" />
+          <button
+            type="button"
+            className="ctx-btn"
+            onClick={() => duplicateSelectedStations()}
+            title={`${tr("DuplicateSelection")} (Ctrl+D)`}
+            aria-label={tr("Duplicate")}
+          >
+            <DuplicateIcon />
+          </button>
+          <div className="ctx-sep" />
+          <button
+            type="button"
+            className="ctx-btn"
+            onClick={() => alignSelectedStations("left")}
+            title={tr("AlignLeft")}
+            aria-label={tr("AlignLeft")}
+          >
+            <AlignLeftIcon />
+          </button>
+          <button
+            type="button"
+            className="ctx-btn"
+            onClick={() => alignSelectedStations("center")}
+            title={tr("AlignCenter")}
+            aria-label={tr("AlignCenter")}
+          >
+            <AlignCenterIcon />
+          </button>
+          <button
+            type="button"
+            className="ctx-btn"
+            onClick={() => alignSelectedStations("right")}
+            title={tr("AlignRight")}
+            aria-label={tr("AlignRight")}
+          >
+            <AlignRightIcon />
+          </button>
+          <button
+            type="button"
+            className="ctx-btn"
+            onClick={() => alignSelectedStations("top")}
+            title={tr("AlignTop")}
+            aria-label={tr("AlignTop")}
+          >
+            <AlignTopIcon />
+          </button>
+          <button
+            type="button"
+            className="ctx-btn"
+            onClick={() => alignSelectedStations("middle")}
+            title={tr("AlignMiddle")}
+            aria-label={tr("AlignMiddle")}
+          >
+            <AlignCenterIcon />
+          </button>
+          <button
+            type="button"
+            className="ctx-btn"
+            onClick={() => alignSelectedStations("bottom")}
+            title={tr("AlignBottom")}
+            aria-label={tr("AlignBottom")}
+          >
+            <AlignBottomIcon />
+          </button>
+          {selectedStationIds.length >= 3 && (
+            <>
+              <div className="ctx-sep" />
+              <button
+                type="button"
+                className="ctx-btn"
+                onClick={() => distributeSelectedStations("x")}
+                title={tr("DistributeHorizontalHint")}
+                aria-label={tr("DistributeHorizontal")}
+              >
+                <DistributeHorizontalIcon />
+              </button>
+              <button
+                type="button"
+                className="ctx-btn"
+                onClick={() => distributeSelectedStations("y")}
+                title={tr("DistributeVerticalHint")}
+                aria-label={tr("DistributeVertical")}
+              >
+                <DistributeVerticalIcon />
+              </button>
+            </>
+          )}
+          <div className="ctx-sep" />
+          <button
+            type="button"
+            className="ctx-btn ctx-btn-danger"
+            onClick={deleteSelectedStation}
+            title={`${tr("DeleteSelected")} (Del)`}
+            aria-label={tr("Delete")}
+          >
+            <TrashIcon />
+          </button>
+        </div>
+      ) : selectedStation ? (
         <div className="ctx-toolbar" role="toolbar" aria-label="Selected Station Actions">
           <span className="ctx-label">
             {displayName(selectedStation.name, "Station")}
@@ -1844,7 +2212,7 @@ export function Canvas() {
           <button
             type="button"
             className="ctx-btn"
-            onClick={() => duplicateStation(selectedStation.id)}
+            onClick={() => duplicateSelectedStations()}
             title="Duplicate Station (Ctrl+D)"
             aria-label="Duplicate"
           >
@@ -1905,7 +2273,7 @@ export function Canvas() {
             <TrashIcon />
           </button>
         </div>
-      )}
+      ) : null}
 
       {/* RMP-Style On-Canvas Navigation D-Pad */}
       {showDPad && (
@@ -1914,7 +2282,9 @@ export function Canvas() {
           zoomFit={zoomFit}
           selectedStationId={selectedStationId}
           deleteSelectedStation={deleteSelectedStation}
-          duplicateStation={duplicateStation}
+          duplicateSelection={() => {
+            duplicateSelectedStations();
+          }}
         />
       )}
 

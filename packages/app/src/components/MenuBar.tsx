@@ -39,8 +39,10 @@ export function MenuBar() {
   const zoomFit = useEditor((s) => s.zoomFit);
   const setShortcutsOpen = useEditor((s) => s.setShortcutsOpen);
   const selectedStationId = useEditor((s) => s.selectedStationId);
-  const duplicateStation = useEditor((s) => s.duplicateStation);
+  const selectedStationIds = useEditor((s) => s.selectedStationIds);
+  const duplicateSelectedStations = useEditor((s) => s.duplicateSelectedStations);
   const deleteSelectedStation = useEditor((s) => s.deleteSelectedStation);
+  const selectAllStations = useEditor((s) => s.selectAllStations);
   const uiLang = useEditor((s) => s.uiLang);
   const setUiLang = useEditor((s) => s.setUiLang);
 
@@ -138,8 +140,17 @@ export function MenuBar() {
         { label: L("Redo"), action: redo, disabled: !canRedo, shortcut: "Ctrl+Shift+Z" },
         { divider: true },
         {
-          label: L("DuplicateStation"),
-          action: () => selectedStationId && duplicateStation(selectedStationId),
+          label: L("SelectAllStations"),
+          action: selectAllStations,
+          disabled: Object.keys(map.stations).length === 0,
+          shortcut: "Ctrl+A",
+        },
+        { divider: true },
+        {
+          label: selectedStationIds.length > 1 ? L("DuplicateSelection") : L("DuplicateStation"),
+          action: () => {
+            if (selectedStationIds.length > 0 || selectedStationId) duplicateSelectedStations();
+          },
           disabled: !selectedStationId,
           shortcut: "Ctrl+D",
         },

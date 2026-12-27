@@ -91,6 +91,7 @@ Nodal 都能幫你省下大量時間，做出線條整齊、轉彎漂亮、站�
 | **🎨 自由配色與自訂站標** | 內建真實世界捷運色票、實線／虛線／雙軌樣式，也能選圓點、轉乘環、終點方塊，或自己畫車站標誌。 |
 | **💾 存檔自由、支援 AARC** | 地圖存在你自己的電腦裡（通用 JSON 檔），隨時能備份或再編輯；舊的 [AARC](https://github.com/Aurouscia/aarc) 地圖也能直接匯入。 |
 | **🗺️ 行程預覽與地圖檢查** | 按 **`J`** 或右鍵車站設定起終點，畫布會高亮路線並列出停靠站、轉乘與步行；「外觀」分頁的**地圖檢查**會找出未接路線、未命名、重疊站點與分斷路網，點一下即可跳到問題位置。 |
+| **🧩 多站同時編輯** | 按住 **Shift** 點選或拖曳框選多個車站，整組一起拖曳、微調、複製或刪除；「對齊」分頁可將車站排成直線或平均間距，關閉網格對齊時拖曳還會顯示對齊輔助線。 |
 | **📤 多種格式匯出** | 一鍵匯出 **SVG**（含會依序描繪的動畫 SVG）、**PNG** 高畫質圖片、或 **PDF** 直接列印。 |
 | **🌐 7 種介面語言 & 13 種主題** | 內建繁體中文、簡體中文、英文、日文、韓文、俄文、阿拉伯文，以及深色／淺色等多種主題。 |
 
@@ -146,10 +147,14 @@ pnpm dev
 
 | 按鍵 | 功能 |
 | :--- | :--- |
-| `V` | 選取工具（點擊、拖曳移動車站） |
+| `V` | 選取工具（點擊、框選、拖曳移動車站） |
 | `A` | 新增車站 |
 | `C` | 連結車站建立路線 |
 | `H` / `空白鍵 + 拖曳` | 移動畫布視角 |
+| `Shift + 點擊` | 加入或移除選取的車站 |
+| `在空白畫布拖曳` | 框選車站 |
+| `方向鍵` / `Shift + 方向鍵` | 微調選取車站（5 / 20 單位） |
+| `Ctrl + A` | 選取所有車站 |
 | `滑鼠滾輪` | 放大 / 縮小 |
 | `F` | 縮放到剛好看見整張地圖 |
 | `J` | 開啟行程規劃 |
@@ -317,6 +322,7 @@ cargo build --release --manifest-path apps/desktop/Cargo.toml
 - **Custom Station Marks & Styling** — Normal stops, interchange rings, terminus squares, or your own custom SVG station mark.
 - **Save Anywhere & AARC Import** — Maps save as plain local JSON files (no account, no cloud lock-in), and legacy [AARC](https://github.com/Aurouscia/aarc) maps open directly.
 - **Journey Preview & Map Check** — Press **`J`** or right-click a station to preview a route on the canvas with stops, transfers, and walks. Map check in the Appearance tab finds unconnected stations, unnamed stops, overlaps, and split networks, and jumps straight to each one.
+- **Multi-Station Editing:** Shift-click or drag a marquee to select several stations, then drag, nudge, duplicate, or delete them together as one undo step. The Align tab lines stations up or spaces them evenly, and smart guides snap a dragged group to nearby stations when grid snap is off.
 - **Publication-Ready Exports** — Export **SVG** (static or animated draw-in that respects reduced-motion settings), **PNG** (2× image), or **PDF** (print view).
 - **7 UI Languages & 13 Themes** — Includes Traditional/Simplified Chinese, English, Japanese, Korean, Russian, and Arabic, plus an external Addon Manager window on desktop.
 
@@ -351,16 +357,20 @@ Open **[http://localhost:5173](http://localhost:5173)**, then choose **New map**
 
 | Key | Action |
 | :--- | :--- |
-| `V` | Select / move stations |
+| `V` | Select, marquee, and move stations |
 | `A` | Add station |
 | `C` | Connect stations |
 | `H` / `Space + Drag` | Pan canvas |
+| `Shift + Click` | Add or remove a station from the selection |
+| `Drag on empty canvas` | Marquee select stations |
+| `Arrow Keys` / `Shift + Arrow Keys` | Nudge selected stations by 5 / 20 |
+| `Ctrl + A` | Select all stations |
 | `Scroll Wheel` | Zoom to cursor |
 | `F` | Fit all in view |
 | `J` | Journey planner |
 | `Ctrl + Z` / `Ctrl + Shift + Z` | Undo / Redo |
-| `Ctrl + D` | Duplicate station |
-| `Delete` / `Backspace` | Delete station |
+| `Ctrl + D` | Duplicate selected stations |
+| `Delete` / `Backspace` | Delete selected stations |
 | `Ctrl + '` / `Ctrl + ;` / `Ctrl + R` | Toggle grid / snap / rulers |
 
 ## FAQ

@@ -135,6 +135,12 @@ export const AlignTopIcon = (p: SVGProps<SVGSVGElement>) => (
 export const AlignBottomIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><line x1="6" y1="21" x2="6" y2="3" /><line x1="10" y1="21" x2="10" y2="7" /><line x1="14" y1="21" x2="14" y2="3" /><line x1="18" y1="21" x2="18" y2="7" /></svg>
 );
+export const DistributeHorizontalIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><line x1="3" y1="4" x2="3" y2="20" /><line x1="21" y1="4" x2="21" y2="20" /><rect x="9" y="8" width="6" height="8" rx="1" /></svg>
+);
+export const DistributeVerticalIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><line x1="4" y1="3" x2="20" y2="3" /><line x1="4" y1="21" x2="20" y2="21" /><rect x="8" y="9" width="8" height="6" rx="1" /></svg>
+);
 export const RulersIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><path d="M21.3 8.7l-6-6a1 1 0 00-1.4 0l-11.2 11.2a1 1 0 000 1.4l6 6a1 1 0 001.4 0l11.2-11.2a1 1 0 000-1.4z" /><line x1="7.5" y1="10.5" x2="9" y2="12" /><line x1="10.5" y1="7.5" x2="13.5" y2="10.5" /><line x1="13.5" y1="4.5" x2="15" y2="6" /></svg>
 );

@@ -1,5 +1,13 @@
 import { useMemo, useState } from "react";
-import { analyzeNetwork, displayName, type Anchor, type Line, type Station, type StationKind } from "@nodal/core";
+import {
+  analyzeNetwork,
+  displayName,
+  type Anchor,
+  type Line,
+  type Station,
+  type StationAlignEdge,
+  type StationKind,
+} from "@nodal/core";
 import { t } from "../i18n.js";
 import { TRANSIT_PALETTE } from "../palette.js";
 import { stationDisplayName, useEditor } from "../store/useEditor.js";
@@ -13,6 +21,8 @@ import {
   AlignBottomIcon,
   CheckIcon,
   ChevronDownIcon,
+  DistributeHorizontalIcon,
+  DistributeVerticalIcon,
   DuplicateIcon,
   EyeIcon,
   EyeOffIcon,
@@ -498,6 +508,11 @@ export function PropertiesPanel() {
   const setTab = useEditor((s) => s.setPropertiesTab);
   const map = useEditor((s) => s.map);
   const selectedStationId = useEditor((s) => s.selectedStationId);
+  const selectedStationIds = useEditor((s) => s.selectedStationIds);
+  const alignSelectedStations = useEditor((s) => s.alignSelectedStations);
+  const distributeSelectedStations = useEditor((s) => s.distributeSelectedStations);
+  const duplicateSelectedStations = useEditor((s) => s.duplicateSelectedStations);
+  const selectAllStations = useEditor((s) => s.selectAllStations);
   const selectedLineId = useEditor((s) => s.selectedLineId);
   const selectedLabelId = useEditor((s) => s.selectedLabelId);
   const updateLabelText = useEditor((s) => s.updateLabelText);
@@ -575,6 +590,31 @@ export function PropertiesPanel() {
   const station = selectedStationId ? map.stations[selectedStationId] : undefined;
   const line = selectedLineId ? map.lines[selectedLineId] : undefined;
   const label = selectedLabelId ? map.labels[selectedLabelId] : undefined;
+  const multiStation = selectedStationIds.length > 1;
+
+  const handleAlign = (edge: StationAlignEdge) => {
+    if (selectedStationIds.length >= 2) {
+      alignSelectedStations(edge);
+      return;
+    }
+    if (!station) return;
+    const { x, y } = station.position;
+    if (edge === "left") setStationPosition(station.id, { x: Math.round(x / 40) * 40, y });
+    else if (edge === "center") setStationPosition(station.id, { x: Math.round(x / 20) * 20, y });
+    else if (edge === "right") setStationPosition(station.id, { x: Math.ceil(x / 40) * 40, y });
+    else if (edge === "top") setStationPosition(station.id, { x, y: Math.round(y / 40) * 40 });
+    else if (edge === "middle") setStationPosition(station.id, { x, y: Math.round(y / 20) * 20 });
+    else if (edge === "bottom") setStationPosition(station.id, { x, y: Math.ceil(y / 40) * 40 });
+  };
+
+  const alignOptions: { edge: StationAlignEdge; label: string; icon: React.ReactNode }[] = [
+    { edge: "left", label: tr("AlignLeft"), icon: <AlignLeftIcon /> },
+    { edge: "center", label: tr("AlignCenter"), icon: <AlignCenterIcon /> },
+    { edge: "right", label: tr("AlignRight"), icon: <AlignRightIcon /> },
+    { edge: "top", label: tr("AlignTop"), icon: <AlignTopIcon /> },
+    { edge: "middle", label: tr("AlignMiddle"), icon: <AlignCenterIcon /> },
+    { edge: "bottom", label: tr("AlignBottom"), icon: <AlignBottomIcon /> },
+  ];
 
   return (
     <aside className="right-panel" aria-label="Properties and Appearance">
@@ -613,12 +653,49 @@ export function PropertiesPanel() {
       <div className="panel-content">
         {tab === "props" && (
           <>
-            {station && (
+            {multiStation && (
+              <CollapsibleSection sectionId="multi-selection" title={tr("MultipleStations")} defaultOpen={true}>
+                <div className="multi-selection-card" data-multi-count={selectedStationIds.length}>
+                  <div className="multi-selection-count">
+                    {tr("SelectedStationsCount").replace("{count}", String(selectedStationIds.length))}
+                  </div>
+                  <p className="multi-selection-hint">{tr("MultiSelectHint")}</p>
+                  <div className="multi-selection-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => duplicateSelectedStations()}
+                    >
+                      <DuplicateIcon /> {tr("Duplicate")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={deleteSelectedStation}
+                    >
+                      <TrashIcon /> {tr("Delete")}
+                    </button>
+                  </div>
+                  <div className="multi-selection-actions">
+                    <button
+                      type="button"
+                      className="btn btn-tool btn-sm"
+                      onClick={() => setTab("align")}
+                    >
+                      <AlignCenterIcon /> {tr("TabAlign")}
+                    </button>
+                  </div>
+                </div>
+              </CollapsibleSection>
+            )}
+
+            {station && !multiStation && (
               <>
                 <CollapsibleSection sectionId="station-identity" title={tr("StationIdentity")} defaultOpen={true}>
                   <PropRow label={tr("StationNameMain")}>
                     <input
                       type="text"
+                      id="nodal-station-name-input"
                       className="prop-input"
                       value={station.name["zh-TW"] ?? station.name["zh"] ?? ""}
                       onChange={(e) => renameStation(station.id, e.target.value, "zh-TW")}
@@ -1360,6 +1437,15 @@ export function PropertiesPanel() {
                   <div><kbd>C</kbd> {tr("ToolConnect")}</div>
                   <div><kbd>H</kbd> {tr("ToolPan")}</div>
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-tool btn-sm"
+                  style={{ marginTop: 12, width: "100%" }}
+                  disabled={Object.keys(map.stations).length === 0}
+                  onClick={() => selectAllStations()}
+                >
+                  {tr("SelectAllStations")}
+                </button>
               </div>
             )}
           </>
@@ -1817,90 +1903,54 @@ export function PropertiesPanel() {
             <div style={{ fontSize: "var(--text-11)", color: "var(--color-text-secondary)", marginBottom: 10 }}>
               {tr("AlignmentDesc")}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginBottom: 12 }}>
-              <button
-                type="button"
-                className="btn btn-tool"
-                title={tr("AlignLeft")}
-                onClick={() => {
-                  if (station) {
-                    const snapX = Math.round(station.position.x / 40) * 40;
-                    setStationPosition(station.id, { x: snapX, y: station.position.y });
-                  }
-                }}
-              >
-                <AlignLeftIcon /> {tr("AlignLeft")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-tool"
-                title={tr("AlignCenter")}
-                onClick={() => {
-                  if (station) {
-                    const snapX = Math.round(station.position.x / 20) * 20;
-                    setStationPosition(station.id, { x: snapX, y: station.position.y });
-                  }
-                }}
-              >
-                <AlignCenterIcon /> {tr("AlignCenter")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-tool"
-                title={tr("AlignRight")}
-                onClick={() => {
-                  if (station) {
-                    const snapX = Math.ceil(station.position.x / 40) * 40;
-                    setStationPosition(station.id, { x: snapX, y: station.position.y });
-                  }
-                }}
-              >
-                <AlignRightIcon /> {tr("AlignRight")}
-              </button>
+            <div className="align-selection-summary" data-align-count={selectedStationIds.length}>
+              {selectedStationIds.length >= 2
+                ? tr("SelectedStationsCount").replace("{count}", String(selectedStationIds.length))
+                : tr("AlignSelectMore")}
+            </div>
+            <div className="align-button-grid" role="group" aria-label={tr("AlignmentTools")}>
+              {alignOptions.map(({ edge, label, icon }) => (
+                <button
+                  key={edge}
+                  type="button"
+                  className="btn btn-tool"
+                  data-align={edge}
+                  title={label}
+                  disabled={selectedStationIds.length === 0 && !station}
+                  onClick={() => handleAlign(edge)}
+                >
+                  {icon} {label}
+                </button>
+              ))}
+            </div>
 
+            <div className="align-distribute-heading">{tr("Distribute")}</div>
+            <div className="align-distribute-grid" role="group" aria-label={tr("Distribute")}>
               <button
                 type="button"
-                className="btn btn-tool"
-                title={tr("AlignTop")}
-                onClick={() => {
-                  if (station) {
-                    const snapY = Math.round(station.position.y / 40) * 40;
-                    setStationPosition(station.id, { x: station.position.x, y: snapY });
-                  }
-                }}
+                className="btn btn-tool btn-sm"
+                data-distribute="x"
+                disabled={selectedStationIds.length < 3}
+                title={tr("DistributeHorizontalHint")}
+                onClick={() => distributeSelectedStations("x")}
               >
-                <AlignTopIcon /> {tr("AlignTop")}
+                <DistributeHorizontalIcon /> {tr("DistributeHorizontal")}
               </button>
               <button
                 type="button"
-                className="btn btn-tool"
-                title={tr("AlignMiddle")}
-                onClick={() => {
-                  if (station) {
-                    const snapY = Math.round(station.position.y / 20) * 20;
-                    setStationPosition(station.id, { x: station.position.x, y: snapY });
-                  }
-                }}
+                className="btn btn-tool btn-sm"
+                data-distribute="y"
+                disabled={selectedStationIds.length < 3}
+                title={tr("DistributeVerticalHint")}
+                onClick={() => distributeSelectedStations("y")}
               >
-                <AlignCenterIcon /> {tr("AlignMiddle")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-tool"
-                title={tr("AlignBottom")}
-                onClick={() => {
-                  if (station) {
-                    const snapY = Math.ceil(station.position.y / 40) * 40;
-                    setStationPosition(station.id, { x: station.position.x, y: snapY });
-                  }
-                }}
-              >
-                <AlignBottomIcon /> {tr("AlignBottom")}
+                <DistributeVerticalIcon /> {tr("DistributeVertical")}
               </button>
             </div>
 
-            <div style={{ padding: "8px", background: "var(--color-bg-inset)", borderRadius: "var(--radius-1)", fontSize: "var(--text-11)", color: "var(--color-text-secondary)" }}>
-              {tr("ShiftKeyTip")}
+            <div className="align-tips">
+              <p>{tr("ShiftKeyTip")}</p>
+              <p>{tr("SmartGuidesHint")}</p>
             </div>
           </CollapsibleSection>
         )}

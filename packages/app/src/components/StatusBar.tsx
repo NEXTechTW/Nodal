@@ -9,6 +9,7 @@ export function StatusBar() {
   const tool = useEditor((s) => s.tool);
   const viewport = useEditor((s) => s.viewport);
   const selectedStationId = useEditor((s) => s.selectedStationId);
+  const selectedStationIds = useEditor((s) => s.selectedStationIds);
   const selectedLineId = useEditor((s) => s.selectedLineId);
   const lastAction = useEditor((s) => s.lastActionLabel);
   const cursorPos = useEditor((s) => s.cursorPos);
@@ -46,9 +47,14 @@ export function StatusBar() {
       <div className="statusbar-sep" />
 
       {/* Selection detail */}
-      {station && (
+      {station && selectedStationIds.length <= 1 && (
         <span className="mono" style={{ color: "var(--color-accent)" }}>
           {tr("Station")}: {station.name[uiLang] || station.name.en || station.id} (x: {Math.round(station.position.x)}, y: {Math.round(station.position.y)})
+        </span>
+      )}
+      {selectedStationIds.length > 1 && (
+        <span className="mono" style={{ color: "var(--color-accent)" }}>
+          {tr("SelectedStationsCount").replace("{count}", String(selectedStationIds.length))}
         </span>
       )}
       {line && !station && (

@@ -9,14 +9,18 @@ import {
   addLineCommand,
   addSegmentCommand,
   addStationCommand,
+  alignStationMoves,
   avoidLabelOverlaps as avoidLabels,
   createId,
   deleteLabelCommand,
   deleteLineCommand,
   displayName,
+  distributeStationMoves,
+  duplicateStationSelection,
   emptyMap,
   moveLabelCommand,
   moveStationCommand,
+  moveStationsCommand,
   renameLineCommand,
   renameStationCommand,
   replaceMapCommand,
@@ -36,7 +40,10 @@ import {
   type LabelStyle,
   type LineStyle,
   type MetroMap,
+  type StationAlignEdge,
+  type StationDistributeAxis,
   type StationKind,
+  type StationMove,
   type StationSymbol,
   type Vec2,
 } from "@nodal/core";
@@ -141,6 +148,8 @@ interface EditorState {
   stack: CommandStack;
   tool: Tool;
   selectedStationId: string | null;
+  /** All selected stations; selectedStationId is the last/primary one. */
+  selectedStationIds: string[];
   selectedLineId: string | null;
   selectedLabelId: string | null;
   viewport: Viewport;
@@ -214,10 +223,18 @@ interface EditorState {
   setUiLang(l: import("../i18n.js").UiLang): void;
   setCornerRadius(n: number): void;
   selectStation(id: string | null): void;
+  toggleStationSelection(id: string): void;
+  selectStations(ids: string[]): void;
+  selectAllStations(): void;
   selectLine(id: string | null): void;
   addStation(pos: Vec2): string;
   duplicateStation(id: string): string | null;
   moveStation(id: string, pos: Vec2): void;
+  moveStations(moves: StationMove[]): void;
+  nudgeSelectedStations(dx: number, dy: number): void;
+  alignSelectedStations(edge: StationAlignEdge): void;
+  distributeSelectedStations(axis: StationDistributeAxis): void;
+  duplicateSelectedStations(): string[];
   deleteSelectedStation(): void;
   renameStation(id: string, name: string, lang?: string): void;
   setStationKind(id: string, kind: StationKind): void;
@@ -305,6 +322,7 @@ export const useEditor = create<EditorState>((set, get) => {
     stack,
     tool: "select",
     selectedStationId: null,
+    selectedStationIds: [],
     selectedLineId: null,
     selectedLabelId: null,
     viewport: { x: 0, y: 0, k: 1 },
@@ -484,12 +502,14 @@ export const useEditor = create<EditorState>((set, get) => {
       dispatch(cmd, {
         selectedLabelId: id,
         selectedStationId: null,
+        selectedStationIds: [],
         selectedLineId: null,
         propertiesTab: "props",
       });
       return id;
     },
-    selectLabel: (id) => set({ selectedLabelId: id, selectedStationId: null, selectedLineId: null }),
+    selectLabel: (id) =>
+      set({ selectedLabelId: id, selectedStationId: null, selectedStationIds: [], selectedLineId: null }),
     updateLabelText: (id, text, lang) => {
       const cur = get().map.labels[id];
       if (!cur) return;
@@ -532,6 +552,7 @@ export const useEditor = create<EditorState>((set, get) => {
       dispatch(addLabelCommand(copy), {
         selectedLabelId: newId,
         selectedStationId: null,
+        selectedStationIds: [],
         selectedLineId: null,
         toast: "Text duplicated",
       });
@@ -580,8 +601,54 @@ export const useEditor = create<EditorState>((set, get) => {
       if (!Number.isFinite(n)) return;
       patchStyle("Change corner radius", { cornerRadius: Math.min(45, Math.max(0, n)) });
     },
-    selectStation: (id) => set({ selectedStationId: id, selectedLineId: null, selectedLabelId: null }),
-    selectLine: (id) => set({ selectedLineId: id, selectedStationId: null, selectedLabelId: null }),
+    selectStation: (id) =>
+      set({
+        selectedStationId: id,
+        selectedStationIds: id ? [id] : [],
+        selectedLineId: null,
+        selectedLabelId: null,
+      }),
+    toggleStationSelection: (id) => {
+      if (!get().map.stations[id]) return;
+      const current = get().selectedStationIds;
+      if (current.includes(id)) {
+        const next = current.filter((stationId) => stationId !== id);
+        set({
+          selectedStationIds: next,
+          selectedStationId: next[next.length - 1] ?? null,
+          selectedLineId: null,
+          selectedLabelId: null,
+        });
+        return;
+      }
+      set({
+        selectedStationIds: [...current, id],
+        selectedStationId: id,
+        selectedLineId: null,
+        selectedLabelId: null,
+      });
+    },
+    selectStations: (ids) => {
+      const stations = get().map.stations;
+      const seen = new Set<string>();
+      const valid: string[] = [];
+      for (const id of ids) {
+        if (seen.has(id) || !stations[id]) continue;
+        seen.add(id);
+        valid.push(id);
+      }
+      set({
+        selectedStationIds: valid,
+        selectedStationId: valid[valid.length - 1] ?? null,
+        selectedLineId: null,
+        selectedLabelId: null,
+      });
+    },
+    selectAllStations: () => {
+      get().selectStations(Object.keys(get().map.stations));
+    },
+    selectLine: (id) =>
+      set({ selectedLineId: id, selectedStationId: null, selectedStationIds: [], selectedLabelId: null }),
     setActiveLine: (id) => set({ activeLineId: id }),
     setError: (msg) => set({ error: msg }),
     setToast: (msg) => set({ toast: msg, lastActionLabel: msg }),
@@ -751,7 +818,14 @@ export const useEditor = create<EditorState>((set, get) => {
       };
       const cmd = addStationCommand(id, station);
       const map = get().stack.dispatch(cmd);
-      set({ map, selectedStationId: id, selectedLineId: null, lastActionLabel: cmd.label });
+      set({
+        map,
+        selectedStationId: id,
+        selectedStationIds: [id],
+        selectedLineId: null,
+        selectedLabelId: null,
+        lastActionLabel: cmd.label,
+      });
       return id;
     },
 
@@ -771,7 +845,15 @@ export const useEditor = create<EditorState>((set, get) => {
       };
       const cmd = addStationCommand(newId, clone);
       const map = get().stack.dispatch(cmd);
-      set({ map, selectedStationId: newId, selectedLineId: null, lastActionLabel: "Duplicate station", toast: "Station duplicated" });
+      set({
+        map,
+        selectedStationId: newId,
+        selectedStationIds: [newId],
+        selectedLineId: null,
+        selectedLabelId: null,
+        lastActionLabel: "Duplicate station",
+        toast: "Station duplicated",
+      });
       return newId;
     },
 
@@ -782,13 +864,96 @@ export const useEditor = create<EditorState>((set, get) => {
       const map = get().stack.dispatch(cmd);
       set({ map, lastActionLabel: cmd.label });
     },
+    moveStations: (moves) => {
+      const map = get().map;
+      const valid = moves
+        .filter((move) => {
+          const station = map.stations[move.id];
+          return (
+            station &&
+            Number.isFinite(move.to.x) &&
+            Number.isFinite(move.to.y) &&
+            (station.position.x !== move.to.x || station.position.y !== move.to.y)
+          );
+        })
+        .map((move) => ({
+          id: move.id,
+          from: { ...map.stations[move.id]!.position },
+          to: { ...move.to },
+        }));
+      if (valid.length === 0) return;
+      const cmd = moveStationsCommand(valid, valid.length > 1 ? "Move stations" : "Move station");
+      dispatch(cmd);
+    },
+    nudgeSelectedStations: (dx, dy) => {
+      const { map, selectedStationIds, selectedStationId } = get();
+      const ids = selectedStationIds.length
+        ? selectedStationIds
+        : selectedStationId
+          ? [selectedStationId]
+          : [];
+      const moves: StationMove[] = [];
+      for (const id of ids) {
+        const station = map.stations[id];
+        if (!station) continue;
+        moves.push({
+          id,
+          from: { ...station.position },
+          to: { x: station.position.x + dx, y: station.position.y + dy },
+        });
+      }
+      if (moves.length > 0) get().moveStations(moves);
+    },
+    alignSelectedStations: (edge) => {
+      const { map, selectedStationIds } = get();
+      const moves = alignStationMoves(map.stations, selectedStationIds, edge);
+      if (moves.length === 0) return;
+      dispatch(moveStationsCommand(moves, "Align stations"), { toast: "Stations aligned" });
+    },
+    distributeSelectedStations: (axis) => {
+      const { map, selectedStationIds } = get();
+      const moves = distributeStationMoves(map.stations, selectedStationIds, axis);
+      if (moves.length === 0) return;
+      dispatch(moveStationsCommand(moves, "Distribute stations"), { toast: "Stations spaced evenly" });
+    },
+    duplicateSelectedStations: () => {
+      const state = get();
+      const ids = state.selectedStationIds.length
+        ? state.selectedStationIds
+        : state.selectedStationId
+          ? [state.selectedStationId]
+          : [];
+      if (ids.length === 0) return [];
+      if (ids.length === 1) {
+        const id = state.duplicateStation(ids[0]!);
+        return id ? [id] : [];
+      }
+      const result = duplicateStationSelection(state.map, ids, createId);
+      if (result.newIds.length === 0) return [];
+      const primary = result.newIds[result.newIds.length - 1]!;
+      dispatch(replaceMapCommand("Duplicate stations", state.map, result.map), {
+        selectedStationIds: result.newIds,
+        selectedStationId: primary,
+        selectedLineId: null,
+        selectedLabelId: null,
+        lastActionLabel: "Duplicate stations",
+        toast: "Stations duplicated",
+      });
+      return result.newIds;
+    },
     deleteSelectedStation: () => {
-      const { map, selectedStationId } = get();
-      if (!selectedStationId) return;
-      const station = map.stations[selectedStationId];
-      if (!station) return;
+      const state = get();
+      const requested = state.selectedStationIds.length
+        ? state.selectedStationIds
+        : state.selectedStationId
+          ? [state.selectedStationId]
+          : [];
+      const ids = [...new Set(requested)].filter((id) => Boolean(state.map.stations[id]));
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      const map = state.map;
       // Capture touched segments with their original indices so undo
-      // restores the station AND its connections in the original order.
+      // restores every station AND its connections in the original order.
       const removedByLine: {
         lineId: string;
         removed: { index: number; segment: MetroMap["lines"][string]["segments"][number] }[];
@@ -796,28 +961,30 @@ export const useEditor = create<EditorState>((set, get) => {
       for (const [lineId, line] of Object.entries(map.lines)) {
         const removed = line.segments
           .map((segment, index) => ({ segment, index }))
-          .filter(({ segment }) => segment.from === selectedStationId || segment.to === selectedStationId)
+          .filter(({ segment }) => idSet.has(segment.from) || idSet.has(segment.to))
           .map(({ segment, index }) => ({ index, segment: structuredClone(segment) }));
         if (removed.length > 0) removedByLine.push({ lineId, removed });
       }
-      const id = selectedStationId;
-      const stationSnapshot = structuredClone(station);
+      const stationSnapshots: Record<string, import("@nodal/core").Station> = {};
+      for (const id of ids) stationSnapshots[id] = structuredClone(map.stations[id]!);
+      const many = ids.length > 1;
       const cmd: import("@nodal/core").Command = {
         name: "DeleteStation",
-        label: "Delete station",
+        label: many ? "Delete stations" : "Delete station",
         apply: (m: MetroMap) => {
           const stations = { ...m.stations };
-          delete stations[id];
+          for (const id of ids) delete stations[id];
           const lines = Object.fromEntries(
             Object.entries(m.lines).map(([lid, l]) => [
               lid,
-              { ...l, segments: l.segments.filter((s) => s.from !== id && s.to !== id) },
+              { ...l, segments: l.segments.filter((s) => !idSet.has(s.from) && !idSet.has(s.to)) },
             ]),
           ) as MetroMap["lines"];
           return { ...m, stations, lines };
         },
         revert: (m: MetroMap) => {
-          const stations = { ...m.stations, [id]: structuredClone(stationSnapshot) };
+          const stations = { ...m.stations };
+          for (const id of ids) stations[id] = structuredClone(stationSnapshots[id]!);
           const lines: MetroMap["lines"] = { ...m.lines };
           for (const { lineId, removed } of removedByLine) {
             const line = lines[lineId];
@@ -832,15 +999,18 @@ export const useEditor = create<EditorState>((set, get) => {
           return { ...m, stations, lines };
         },
       };
-      const next = get().stack.dispatch(cmd);
-      const journeyPatch =
-        get().journeyFrom === id || get().journeyTo === id
-          ? {
-              ...(get().journeyFrom === id ? { journeyFrom: null } : {}),
-              ...(get().journeyTo === id ? { journeyTo: null } : {}),
-            }
-          : {};
-      set({ map: next, selectedStationId: null, lastActionLabel: cmd.label, toast: "Station deleted", ...journeyPatch });
+      const next = state.stack.dispatch(cmd);
+      const journeyFrom = state.journeyFrom && idSet.has(state.journeyFrom) ? null : state.journeyFrom;
+      const journeyTo = state.journeyTo && idSet.has(state.journeyTo) ? null : state.journeyTo;
+      set({
+        map: next,
+        selectedStationId: null,
+        selectedStationIds: [],
+        lastActionLabel: cmd.label,
+        toast: many ? "Stations deleted" : "Station deleted",
+        journeyFrom,
+        journeyTo,
+      });
     },
     renameStation: (id, name, lang = "en") => {
       const s = get().map.stations[id];
@@ -924,7 +1094,15 @@ export const useEditor = create<EditorState>((set, get) => {
       const line = { id, name: { en: name || "New line" }, color, segments: [], style: "solid" as const, width: 10 };
       const cmd = addLineCommand(id, line);
       const map = get().stack.dispatch(cmd);
-      set({ map, activeLineId: id, selectedLineId: id, selectedStationId: null, lastActionLabel: cmd.label });
+      set({
+        map,
+        activeLineId: id,
+        selectedLineId: id,
+        selectedStationId: null,
+        selectedStationIds: [],
+        selectedLabelId: null,
+        lastActionLabel: cmd.label,
+      });
       return id;
     },
     setLineColor: (lineId, color) => {
@@ -975,7 +1153,16 @@ export const useEditor = create<EditorState>((set, get) => {
       copy.name = { ...copy.name, en: `${copy.name.en ?? "Line"} copy` };
       const cmd = addLineCommand(newId, copy);
       const map = get().stack.dispatch(cmd);
-      set({ map, activeLineId: newId, selectedLineId: newId, selectedStationId: null, lastActionLabel: "Duplicate line", toast: "Line duplicated" });
+      set({
+        map,
+        activeLineId: newId,
+        selectedLineId: newId,
+        selectedStationId: null,
+        selectedStationIds: [],
+        selectedLabelId: null,
+        lastActionLabel: "Duplicate line",
+        toast: "Line duplicated",
+      });
       return newId;
     },
     setMapBackground: (color) => {
@@ -1059,10 +1246,16 @@ export const useEditor = create<EditorState>((set, get) => {
       if (!get().stack.canUndo) return;
       const map = get().stack.undo();
       const s = get();
+      const selectedStationIds = s.selectedStationIds.filter((id) => Boolean(map.stations[id]));
+      const primaryCandidate = s.selectedStationId && map.stations[s.selectedStationId] ? s.selectedStationId : null;
+      const selectedStationId = primaryCandidate ?? selectedStationIds[selectedStationIds.length - 1] ?? null;
       set({
         map,
         lastActionLabel: "Undo",
-        selectedStationId: s.selectedStationId && map.stations[s.selectedStationId] ? s.selectedStationId : null,
+        selectedStationIds: selectedStationId && !selectedStationIds.includes(selectedStationId)
+          ? [...selectedStationIds, selectedStationId]
+          : selectedStationIds,
+        selectedStationId,
         selectedLineId: s.selectedLineId && map.lines[s.selectedLineId] ? s.selectedLineId : null,
         activeLineId: s.activeLineId && map.lines[s.activeLineId] ? s.activeLineId : null,
       });
@@ -1071,10 +1264,16 @@ export const useEditor = create<EditorState>((set, get) => {
       if (!get().stack.canRedo) return;
       const map = get().stack.redo();
       const s = get();
+      const selectedStationIds = s.selectedStationIds.filter((id) => Boolean(map.stations[id]));
+      const primaryCandidate = s.selectedStationId && map.stations[s.selectedStationId] ? s.selectedStationId : null;
+      const selectedStationId = primaryCandidate ?? selectedStationIds[selectedStationIds.length - 1] ?? null;
       set({
         map,
         lastActionLabel: "Redo",
-        selectedStationId: s.selectedStationId && map.stations[s.selectedStationId] ? s.selectedStationId : null,
+        selectedStationIds: selectedStationId && !selectedStationIds.includes(selectedStationId)
+          ? [...selectedStationIds, selectedStationId]
+          : selectedStationIds,
+        selectedStationId,
         selectedLineId: s.selectedLineId && map.lines[s.selectedLineId] ? s.selectedLineId : null,
         activeLineId: s.activeLineId && map.lines[s.activeLineId] ? s.activeLineId : null,
       });
@@ -1084,7 +1283,9 @@ export const useEditor = create<EditorState>((set, get) => {
       set({
         map,
         selectedStationId: null,
+        selectedStationIds: [],
         selectedLineId: null,
+        selectedLabelId: null,
         activeLineId: null,
         hiddenLineIds: {},
         viewport: { x: 0, y: 0, k: 1 },
@@ -1101,7 +1302,9 @@ export const useEditor = create<EditorState>((set, get) => {
       set({
         map: brandNew,
         selectedStationId: null,
+        selectedStationIds: [],
         selectedLineId: null,
+        selectedLabelId: null,
         activeLineId: null,
         hiddenLineIds: {},
         viewport: { x: 0, y: 0, k: 1 },

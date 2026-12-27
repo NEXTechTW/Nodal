@@ -171,6 +171,38 @@ export function moveStationCommand(
   };
 }
 
+export interface StationMove {
+  id: string;
+  from: Vec2;
+  to: Vec2;
+}
+
+/** Move several stations in one undo step (group drag, nudge, align, distribute). */
+export function moveStationsCommand(moves: StationMove[], label = "Move stations"): Command {
+  const snap = moves.map((move) => ({
+    id: move.id,
+    from: { ...move.from },
+    to: { ...move.to },
+  }));
+  const patch = (key: "from" | "to") => (map: MetroMap): MetroMap => {
+    let stations = map.stations;
+    let changed = false;
+    for (const move of snap) {
+      const station = stations[move.id];
+      if (!station) continue;
+      const position = move[key];
+      if (station.position.x === position.x && station.position.y === position.y) continue;
+      if (!changed) {
+        stations = { ...stations };
+        changed = true;
+      }
+      stations[move.id] = { ...station, position: { ...position } };
+    }
+    return changed ? { ...map, stations } : map;
+  };
+  return { name: "MoveStation", label, apply: patch("to"), revert: patch("from") };
+}
+
 export function deleteStationCommand(
   id: string,
   station: MetroMap["stations"][string],

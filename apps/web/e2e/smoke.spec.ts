@@ -117,6 +117,114 @@ test("SVG station marks import safely and apply to the canvas", async ({ page })
   await expect(station.locator(".station-custom-artwork path")).toHaveCount(1);
 });
 
+test("multi-station selection supports shift-click, marquee, align and group delete", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+
+  const station = (id: string) => page.locator(`g[data-station="${id}"]`);
+  const center = async (id: string) => {
+    const box = await station(id).locator(":scope > circle").first().boundingBox();
+    expect(box).not.toBeNull();
+    return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+  };
+
+  // Click one station, then Shift-click another to extend the selection.
+  const s2 = await center("s2");
+  const s4 = await center("s4");
+  await page.mouse.click(s2.x, s2.y);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(s4.x, s4.y);
+  await page.keyboard.up("Shift");
+  await expect(page.locator(".ctx-toolbar[data-multi-selection='2']")).toBeVisible();
+  await expect(page.locator(".station-selection")).toHaveCount(2);
+
+  // Align left moves the rightmost station onto the left edge in one step.
+  await page.locator(".ctx-toolbar").getByRole("button", { name: "Left", exact: true }).click();
+  await expect
+    .poll(async () => Math.abs((await center("s2")).x - (await center("s4")).x))
+    .toBeLessThan(1);
+  await page.keyboard.press("Control+z");
+  await expect
+    .poll(async () => Math.abs((await center("s2")).x - (await center("s4")).x))
+    .toBeGreaterThan(100);
+
+  // Delete removes the whole selection; Undo brings every station back.
+  await page.keyboard.press("Delete");
+  await expect(page.locator("g[data-station]")).toHaveCount(6);
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("g[data-station]")).toHaveCount(8);
+
+  // Drag a marquee on empty canvas to select the first two stations.
+  const s1 = await center("s1");
+  const s2Now = await center("s2");
+  const start = {
+    x: Math.min(s1.x, s2Now.x) - 30,
+    y: Math.min(s1.y, s2Now.y) - 30,
+  };
+  const end = {
+    x: Math.max(s1.x, s2Now.x) + 30,
+    y: Math.max(s1.y, s2Now.y) + 30,
+  };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move((start.x + end.x) / 2, (start.y + end.y) / 2, { steps: 5 });
+  await expect(page.locator(".selection-marquee")).toBeVisible();
+  await page.mouse.move(end.x, end.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator(".ctx-toolbar[data-multi-selection='2']")).toBeVisible();
+  await expect(page.locator(".station-selection")).toHaveCount(2);
+  await expect(page.locator(".selection-marquee")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("distribute spaces selected stations and smart guides snap a drag", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+
+  const station = (id: string) => page.locator(`g[data-station="${id}"]`);
+  const center = async (id: string) => {
+    const box = await station(id).locator(":scope > circle").first().boundingBox();
+    expect(box).not.toBeNull();
+    return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+  };
+
+  // Select s4, s6 and s8, then even out their horizontal spacing.
+  const before4 = await center("s4");
+  const before6 = await center("s6");
+  const before8 = await center("s8");
+  await page.mouse.click(before4.x, before4.y);
+  await page.keyboard.down("Shift");
+  await page.mouse.click(before6.x, before6.y);
+  await page.mouse.click(before8.x, before8.y);
+  await page.keyboard.up("Shift");
+  await page
+    .locator(".ctx-toolbar[data-multi-selection='3']")
+    .getByRole("button", { name: "Space evenly across", exact: true })
+    .click();
+  const expected6 = before4.x + (before8.x - before4.x) / 2;
+  await expect.poll(async () => (await center("s6")).x).toBeCloseTo(expected6, 0);
+  expect(expected6).toBeLessThan(before6.x - 20);
+  expect((await center("s4")).x).toBeCloseTo(before4.x, 0);
+  expect((await center("s8")).x).toBeCloseTo(before8.x, 0);
+
+  // Turn grid snap off so guides can snap a vertical drag onto s4's row.
+  await page.getByRole("navigation", { name: "Tools" }).getByRole("button", { name: /Snap to grid/ }).click();
+  await page.keyboard.press("Escape");
+  const s2 = await center("s2");
+  await page.mouse.move(s2.x, s2.y);
+  await page.mouse.down();
+  await page.mouse.move(s2.x + 2, before4.y + 2, { steps: 8 });
+  await expect(page.locator('.smart-guide-horizontal[data-guide="y"]')).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.locator(".smart-guide")).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await center("s2")).y - before4.y)).toBeLessThan(1);
+  expect(errors).toEqual([]);
+});
+
 test("journey planner previews a route and highlights it on the canvas", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();

@@ -193,6 +193,146 @@ describe("label settings are not reset by later edits", () => {
   });
 });
 
+describe("multi-station selection and group edits", () => {
+  function threeStations() {
+    const map = fixture();
+    map.stations["c"] = { id: "c", name: { en: "Gamma" }, position: { x: 100, y: 160 }, kind: "normal", labelAnchor: "N" };
+    map.lines["l1"]!.segments = [
+      { from: "a", to: "b" },
+      { from: "b", to: "c" },
+    ];
+    return map;
+  }
+
+  it("toggles stations in and out of the selection and keeps a primary", () => {
+    const s = useEditor.getState();
+    s.toggleStationSelection("a");
+    expect(useEditor.getState().selectedStationIds).toEqual(["a"]);
+    expect(useEditor.getState().selectedStationId).toBe("a");
+    s.toggleStationSelection("b");
+    expect(useEditor.getState().selectedStationIds).toEqual(["a", "b"]);
+    expect(useEditor.getState().selectedStationId).toBe("b");
+    s.toggleStationSelection("a");
+    expect(useEditor.getState().selectedStationIds).toEqual(["b"]);
+    expect(useEditor.getState().selectedStationId).toBe("b");
+    s.toggleStationSelection("missing");
+    expect(useEditor.getState().selectedStationIds).toEqual(["b"]);
+  });
+
+  it("validates ids in selectStations and selects every station on selectAllStations", () => {
+    const s = useEditor.getState();
+    s.selectStations(["b", "missing", "b", "a"]);
+    expect(useEditor.getState().selectedStationIds).toEqual(["b", "a"]);
+    expect(useEditor.getState().selectedStationId).toBe("a");
+    s.selectAllStations();
+    expect(useEditor.getState().selectedStationIds).toEqual(["a", "b"]);
+    expect(useEditor.getState().selectedStationId).toBe("b");
+    s.selectStation("a");
+    expect(useEditor.getState().selectedStationIds).toEqual(["a"]);
+    s.selectLine("l1");
+    expect(useEditor.getState().selectedStationIds).toEqual([]);
+  });
+
+  it("moves a group in one undo step and ignores unknown or unchanged entries", () => {
+    useEditor.getState().loadMap(threeStations());
+    const s = useEditor.getState();
+    s.moveStations([
+      { id: "a", from: { x: 0, y: 0 }, to: { x: 10, y: 20 } },
+      { id: "b", from: { x: 200, y: 0 }, to: { x: 210, y: 20 } },
+      { id: "c", from: { x: 100, y: 160 }, to: { x: 100, y: 160 } },
+      { id: "missing", from: { x: 0, y: 0 }, to: { x: 5, y: 5 } },
+    ]);
+    const moved = useEditor.getState().map;
+    expect(moved.stations["a"]!.position).toEqual({ x: 10, y: 20 });
+    expect(moved.stations["b"]!.position).toEqual({ x: 210, y: 20 });
+    expect(moved.stations["c"]!.position).toEqual({ x: 100, y: 160 });
+    expect(useEditor.getState().stack.history()).toEqual(["Move stations"]);
+    useEditor.getState().undo();
+    expect(useEditor.getState().map.stations["a"]!.position).toEqual({ x: 0, y: 0 });
+    expect(useEditor.getState().map.stations["b"]!.position).toEqual({ x: 200, y: 0 });
+  });
+
+  it("nudges every selected station as a single undo step", () => {
+    useEditor.getState().loadMap(threeStations());
+    const s = useEditor.getState();
+    s.selectStations(["a", "b"]);
+    s.nudgeSelectedStations(5, -5);
+    expect(useEditor.getState().map.stations["a"]!.position).toEqual({ x: 5, y: -5 });
+    expect(useEditor.getState().map.stations["b"]!.position).toEqual({ x: 205, y: -5 });
+    expect(useEditor.getState().map.stations["c"]!.position).toEqual({ x: 100, y: 160 });
+    expect(useEditor.getState().stack.history()).toHaveLength(1);
+    s.undo();
+    expect(useEditor.getState().map.stations["a"]!.position).toEqual({ x: 0, y: 0 });
+    expect(useEditor.getState().map.stations["b"]!.position).toEqual({ x: 200, y: 0 });
+  });
+
+  it("aligns and distributes the selected stations in one undo step each", () => {
+    useEditor.getState().loadMap(threeStations());
+    const s = useEditor.getState();
+    s.selectStations(["a", "b", "c"]);
+    s.alignSelectedStations("top");
+    expect(useEditor.getState().map.stations["a"]!.position.y).toBe(0);
+    expect(useEditor.getState().map.stations["b"]!.position.y).toBe(0);
+    expect(useEditor.getState().map.stations["c"]!.position.y).toBe(0);
+    expect(useEditor.getState().stack.history()).toEqual(["Align stations"]);
+    s.undo();
+    expect(useEditor.getState().map.stations["c"]!.position.y).toBe(160);
+
+    // Move the middle and right stations out of place so distribution has work.
+    const spread = threeStations();
+    spread.stations["b"]!.position = { x: 50, y: 0 };
+    spread.stations["c"]!.position = { x: 400, y: 160 };
+    useEditor.getState().loadMap(spread);
+    useEditor.getState().setActiveLine("l1");
+    const next = useEditor.getState();
+    next.selectStations(["a", "b", "c"]);
+    next.distributeSelectedStations("x");
+    expect(useEditor.getState().map.stations["a"]!.position.x).toBe(0);
+    expect(useEditor.getState().map.stations["b"]!.position.x).toBe(200);
+    expect(useEditor.getState().map.stations["c"]!.position.x).toBe(400);
+    expect(useEditor.getState().stack.history()).toContain("Distribute stations");
+  });
+
+  it("duplicates a multi-selection with its internal connections in one undo step", () => {
+    useEditor.getState().loadMap(threeStations());
+    const s = useEditor.getState();
+    s.selectStations(["a", "b"]);
+    const ids = s.duplicateSelectedStations();
+    expect(ids).toHaveLength(2);
+    const state = useEditor.getState();
+    expect(state.selectedStationIds).toEqual(ids);
+    expect(state.selectedStationId).toBe(ids[1]);
+    expect(state.map.stations[ids[0]!]!.position).toEqual({ x: 40, y: 40 });
+    expect(state.map.stations[ids[1]!]!.position).toEqual({ x: 240, y: 40 });
+    expect(state.map.lines["l1"]!.segments).toContainEqual({
+      from: ids[0],
+      to: ids[1],
+    });
+    const segmentCount = state.map.lines["l1"]!.segments.length;
+    s.undo();
+    expect(useEditor.getState().map.lines["l1"]!.segments).toHaveLength(segmentCount - 1);
+    expect(useEditor.getState().map.stations[ids[0]!]).toBeUndefined();
+  });
+
+  it("deletes a multi-selection and undo restores stations and segment order", () => {
+    useEditor.getState().loadMap(threeStations());
+    const s = useEditor.getState();
+    s.selectStations(["a", "b"]);
+    s.deleteSelectedStation();
+    const state = useEditor.getState();
+    expect(Object.keys(state.map.stations)).toEqual(["c"]);
+    expect(state.map.lines["l1"]!.segments).toEqual([]);
+    expect(state.selectedStationIds).toEqual([]);
+    expect(state.selectedStationId).toBeNull();
+    state.undo();
+    expect(Object.keys(useEditor.getState().map.stations).sort()).toEqual(["a", "b", "c"]);
+    expect(useEditor.getState().map.lines["l1"]!.segments).toEqual([
+      { from: "a", to: "b" },
+      { from: "b", to: "c" },
+    ]);
+  });
+});
+
 describe("journey planner state", () => {
   it("opens, plans, swaps, clears and closes endpoints", () => {
     const s = useEditor.getState();

@@ -3067,6 +3067,92 @@ kbd {
 }
 .statusbar-check:hover { border-color: var(--color-border-strong); }
 
+/* Multi-station selection and alignment tools */
+.selection-bounds,
+.selection-marquee,
+.smart-guide {
+  pointer-events: none;
+}
+.multi-selection-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.multi-selection-count {
+  font-size: var(--text-13);
+  font-weight: 600;
+  color: var(--color-text);
+}
+.multi-selection-hint {
+  margin: 0;
+  font-size: var(--text-11);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.multi-selection-actions {
+  display: flex;
+  gap: 6px;
+}
+.multi-selection-actions .btn {
+  flex: 1;
+  min-width: 0;
+}
+.align-selection-summary {
+  margin-bottom: 10px;
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2);
+  background: var(--color-bg-inset);
+  font-size: var(--text-11);
+  color: var(--color-text-secondary);
+}
+.align-selection-summary[data-align-count="0"] { color: var(--color-text-tertiary); }
+.align-button-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.align-button-grid .btn {
+  min-width: 0;
+  padding-inline: 4px;
+  font-size: var(--text-11);
+}
+.align-distribute-heading {
+  margin-bottom: 5px;
+  font-size: var(--text-11);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+.align-distribute-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.align-distribute-grid .btn {
+  min-width: 0;
+  font-size: var(--text-11);
+}
+.align-distribute-grid .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.align-tips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  background: var(--color-bg-inset);
+  border-radius: var(--radius-1);
+  font-size: var(--text-11);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.align-tips p {
+  margin: 0;
+}
+
 @media (max-width: 720px) {
   .journey-card {
     top: 12px;
