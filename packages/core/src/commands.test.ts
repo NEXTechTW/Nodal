@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   CommandStack,
+  moveStationCommand,
+  renameStationCommand,
   replaceMapCommand,
+  setLineColorCommand,
+  setTitleCommand,
   resetStationLabelPlacementCommand,
   setAllStationAnchorsCommand,
   setLineWidthCommand,
@@ -109,6 +113,53 @@ describe("map style / line width commands", () => {
     expect(stack.current.lines["l1"]!.width).toBe(18);
     stack.undo();
     expect(stack.current.lines["l1"]!.width).toBe(10);
+    expect(stack.canUndo).toBe(false);
+  });
+
+  it("two separate station drags are two undo steps", () => {
+    const stack = new CommandStack(fixture());
+    stack.dispatch(moveStationCommand("a", { x: 0, y: 0 }, { x: 10, y: 0 }));
+    stack.dispatch(moveStationCommand("a", { x: 10, y: 0 }, { x: 20, y: 0 }));
+    expect(stack.current.stations["a"]!.position.x).toBe(20);
+    stack.undo();
+    expect(stack.current.stations["a"]!.position.x).toBe(10);
+    stack.undo();
+    expect(stack.current.stations["a"]!.position.x).toBe(0);
+  });
+
+  it("map title typing coalesces into one undo step", () => {
+    const stack = new CommandStack(fixture());
+    for (const title of ["H", "He", "Hel"]) {
+      const cur = stack.current.meta.title;
+      stack.dispatch(setTitleCommand(cur, title));
+    }
+    expect(stack.current.meta.title).toBe("Hel");
+    stack.undo();
+    expect(stack.current.meta.title).toBe("T");
+    expect(stack.canUndo).toBe(false);
+  });
+
+  it("renames in different languages do not coalesce", () => {
+    const stack = new CommandStack(fixture());
+    stack.dispatch(renameStationCommand("a", { en: "Alpha" }, { en: "Alpha2" }, "en"));
+    stack.dispatch(
+      renameStationCommand("a", { en: "Alpha2" }, { en: "Alpha2", "zh-TW": "甲" }, "zh-TW"),
+    );
+    expect(stack.current.stations["a"]!.name["zh-TW"]).toBe("甲");
+    stack.undo();
+    expect(stack.current.stations["a"]!.name).toEqual({ en: "Alpha2" });
+    stack.undo();
+    expect(stack.current.stations["a"]!.name).toEqual({ en: "Alpha" });
+  });
+
+  it("line color drags coalesce into one undo step", () => {
+    const stack = new CommandStack(fixture());
+    for (const c of ["#111111", "#222222", "#333333"]) {
+      stack.dispatch(setLineColorCommand("l1", stack.current.lines["l1"]!.color, c));
+    }
+    expect(stack.current.lines["l1"]!.color).toBe("#333333");
+    stack.undo();
+    expect(stack.current.lines["l1"]!.color).toBe("#000000");
     expect(stack.canUndo).toBe(false);
   });
 

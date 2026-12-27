@@ -152,9 +152,8 @@ export function moveStationCommand(
   return {
     name: "MoveStation",
     label: "Move station",
-    // Typing a coordinate fires per keystroke; canvas drags dispatch once.
-    coalesce: true,
-    coalesceKey: `station:${id}`,
+    // Deliberately no coalescing: each canvas drag is dispatched once and is
+    // its own undo step. Coordinate fields commit on blur, not per keystroke.
     apply: (map) => {
       const s = map.stations[id];
       if (!s) return map;
@@ -189,13 +188,15 @@ export function renameStationCommand(
   id: string,
   from: Record<string, string>,
   to: Record<string, string>,
+  lang?: string,
 ): Command {
   return {
     name: "RenameStation",
     label: "Rename station",
     // Text fields fire per keystroke; keep one undo step per editing run.
+    // Keyed by language so editing the EN then the zh-TW name stays two steps.
     coalesce: true,
-    coalesceKey: `station:${id}`,
+    coalesceKey: `station:${id}:${lang ?? ""}`,
     apply: (map) => {
       const s = map.stations[id];
       if (!s) return map;
@@ -265,6 +266,9 @@ export function setLineColorCommand(lineId: string, from: string, to: string): C
   return {
     name: "SetLineColor",
     label: "Change line color",
+    // Color pickers fire continuously while dragging.
+    coalesce: true,
+    coalesceKey: `line:${lineId}`,
     apply: (map) => {
       const line = map.lines[lineId];
       if (!line) return map;
@@ -457,6 +461,9 @@ export function setTitleCommand(from: string, to: string): Command {
   return {
     name: "SetTitle",
     label: "Rename map",
+    // The title field fires per keystroke; keep one undo step per run.
+    coalesce: true,
+    coalesceKey: "map-title",
     apply: (map) => ({ ...map, meta: { ...map.meta, title: to } }),
     revert: (map) => ({ ...map, meta: { ...map.meta, title: from } }),
   };

@@ -92,6 +92,7 @@
   "TabAlign": "對齊工具",
   "TransitLines": "路線",
   "NoLinesYet": "尚無路線，請在下方新增。",
+  "NoStationsOnLine": "尚無連結的車站",
   "NewLineName": "路線名稱",
   "AddLine": "新增",
   "QuickSwatches": "路線顏色",

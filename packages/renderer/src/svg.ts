@@ -2,12 +2,14 @@
  * Turns a MetroMap into a standalone SVG string for export.
  * Kept free of DOM calls so it can run in Node.
  */
-import { anchorBaseline, anchorOffset, anchorTextAnchor, chainPoints, computeParallelOffsets, displayName, lineChains, offsetPolyline, roundedPolyline, stationSymbolExtent, stationSymbolSVG, svgPath, type MetroMap, type Vec2 } from "@nodal/core";
+import { anchorBaseline, anchorOffset, chainPoints, chainPointsWithMeta, computeParallelOffsets, displayName, estimateTextWidth, labelBox, lineChains, offsetPolyline, roundedPolyline, roundedSvgPath, stationLabelLines, stationSymbolExtent, stationSymbolSVG, type MetroMap, type Vec2 } from "@nodal/core";
 
 export interface RenderOptions {
   width?: number;
   height?: number;
   showGrid?: boolean;
+  /** Show stacked bilingual station labels like the canvas. Defaults to true. */
+  bilingualLabels?: boolean;
   /** CSS color for selected station (editor export keeps neutral). */
   selectedId?: string | null;
 }
@@ -30,7 +32,9 @@ export function linePathPoints(
   const b = map.stations[seg.to];
   if (!a || !b) return [];
   let pts = [a.position, ...(seg.waypoints ?? []), b.position];
-  const offset = offsets?.get(lineId)?.get(segIdx) ?? 0;
+  let offset = offsets?.get(lineId)?.get(segIdx) ?? 0;
+  // Match chainPoints: normalize against canonical track direction.
+  if (offset && seg.from > seg.to) offset = -offset;
   if (offset) pts = offsetPolyline(pts, offset);
   return roundedPolyline(pts, map.style.cornerRadius);
 }
@@ -50,6 +54,30 @@ export function computeBounds(map: MetroMap): { x: number; y: number; w: number;
       const extent = stationSymbolExtent(map, s);
       pts.push({ x: s.position.x - extent, y: s.position.y - extent }, { x: s.position.x + extent, y: s.position.y + extent });
     }
+    // Include the station label box so edge labels are not cropped.
+    const rot = ((s.rotation ?? 0) * Math.PI) / 180;
+    const rotatePt = (p: Vec2): Vec2 =>
+      rot === 0
+        ? p
+        : {
+            x: s.position.x + (p.x - s.position.x) * Math.cos(rot) - (p.y - s.position.y) * Math.sin(rot),
+            y: s.position.y + (p.x - s.position.x) * Math.sin(rot) + (p.y - s.position.y) * Math.cos(rot),
+          };
+    const box = labelBox(s, map);
+    if (box) {
+      for (const corner of [
+        { x: box.x0, y: box.y0 },
+        { x: box.x1, y: box.y0 },
+        { x: box.x0, y: box.y1 },
+        { x: box.x1, y: box.y1 },
+      ]) pts.push(rotatePt(corner));
+    }
+  }
+  for (const lb of Object.values(map.labels ?? {})) {
+    const txt = displayName(lb.text, "", map.style.labelLanguage);
+    if (!txt.trim()) continue;
+    const w = estimateTextWidth(txt, map.style.fontSize) / 2 + 8;
+    pts.push({ x: lb.position.x - w, y: lb.position.y }, { x: lb.position.x + w, y: lb.position.y });
   }
   for (const l of Object.values(map.lines)) {
     for (const seg of l.segments) {
@@ -101,10 +129,9 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
   for (const line of Object.values(map.lines)) {
     const w = line.width ?? 10;
     for (const chain of lineChains(map, line.id)) {
-      const raw = chainPoints(map, chain, line.id, offsets);
-      if (raw.length < 2) continue;
-      const pts = roundedPolyline(raw, map.style.cornerRadius);
-      const d = svgPath(pts);
+      const { points, stationIndices } = chainPointsWithMeta(map, chain, line.id, offsets);
+      if (points.length < 2) continue;
+      const d = roundedSvgPath(points, map.style.cornerRadius, stationIndices);
       if (line.style === "double") {
         parts.push(`<path d="${d}" fill="none" stroke="${esc(line.color)}" stroke-width="${w + 6}" stroke-linecap="round" stroke-linejoin="round"/>`);
         parts.push(`<path d="${d}" fill="none" stroke="#fff" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`);
@@ -127,21 +154,24 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
       const mid = { x: (a.position.x + b.position.x) / 2, y: (a.position.y + b.position.y) / 2 };
       const txt = displayName(tr.label, "", map.style.labelLanguage);
       if (txt) {
-        parts.push(`<rect x="${mid.x - 70}" y="${mid.y - 14}" width="140" height="28" rx="4" fill="#fff" opacity="0.85"/>`);
-        parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${Math.round(map.style.fontSize * 0.8)}" fill="${esc(map.style.labelColor ?? "#000000")}">${esc(txt)}</text>`);
+        const fs = Math.round(map.style.fontSize * 0.8);
+        const bw = estimateTextWidth(txt, fs) + 16;
+        parts.push(`<rect x="${mid.x - bw / 2}" y="${mid.y - 14}" width="${bw}" height="28" rx="4" fill="#fff" opacity="0.85"/>`);
+        parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${fs}" fill="${esc(map.style.labelColor ?? "#000000")}">${esc(txt)}</text>`);
       }
     }
   }
 
-  // Lines labels
+  // Lines labels (same placement/style as the canvas)
   for (const line of Object.values(map.lines)) {
-    // Cheap: place line label at first segment midpoint.
+    const lineName = displayName(line.name, "", map.style.labelLanguage);
+    if (!lineName.trim()) continue;
     const seg = line.segments[0];
     if (!seg) continue;
     const a = map.stations[seg.from]; const b = map.stations[seg.to];
     if (!a || !b) continue;
-    const mid = { x: (a.position.x + b.position.x) / 2, y: (a.position.y + b.position.y) / 2 };
-    parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" dy="-0.5em" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${map.style.fontSize}" font-weight="600" fill="${esc(map.style.labelColor ?? "#000000")}" stroke="${esc(map.style.background)}" stroke-width="4" paint-order="stroke">${esc(displayName(line.name, "Line", map.style.labelLanguage))}</text>`);
+    const mid = { x: (a.position.x + b.position.x) / 2, y: (a.position.y + b.position.y) / 2 - 10 };
+    parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${map.style.fontSize - 1}" font-weight="600" fill="${esc(map.style.labelColor ?? "#000000")}" stroke="${esc(map.style.background)}" stroke-width="3" paint-order="stroke">${esc(lineName)}</text>`);
   }
 
   // Stations
@@ -161,22 +191,43 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
     // White halo hides line casings notching into the station disc.
     parts.push(`<circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 5}" fill="#fff"/>`);
     if (s.kind === "interchange") {
-      parts.push(`<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="2.5"/><circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 7}" fill="none" stroke="${stroke}" stroke-width="2" opacity="0.9"/></g>`);
+      parts.push(`<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="2.5"/><circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 6}" fill="none" stroke="${stroke}" stroke-width="2"/></g>`);
     } else if (s.kind === "terminus") {
-      parts.push(`<g data-station="${esc(s.id)}"${rot}><rect x="${s.position.x - r}" y="${s.position.y - r}" width="${r * 2}" height="${r * 2}" rx="3" fill="#fff" stroke="${stroke}" stroke-width="2.5"/></g>`);
+      parts.push(`<g data-station="${esc(s.id)}"${rot}><rect x="${s.position.x - r}" y="${s.position.y - r}" width="${r * 2}" height="${r * 2}" rx="2" fill="#fff" stroke="${stroke}" stroke-width="2.5"/></g>`);
     } else {
       parts.push(`<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="2.5"/></g>`);
     }
     }
-    const lp = stationLabelPos(map, s.id);
-    let name = displayName(s.name, "Untitled station", map.style.labelLanguage);
-    if (map.style.textTransform === "uppercase") name = name.toUpperCase();
-    else if (map.style.textTransform === "lowercase") name = name.toLowerCase();
-    const labelRot = s.rotation ? ` transform="rotate(${s.rotation} ${lp.x} ${lp.y})"` : "";
-    const ls = map.style.letterSpacing ? ` letter-spacing="${map.style.letterSpacing}"` : "";
-    const fs = map.style.fontStyle && map.style.fontStyle !== "normal" ? ` font-style="${esc(map.style.fontStyle)}"` : "";
-    const fw = map.style.fontWeight ? ` font-weight="${map.style.fontWeight}"` : "";
-    parts.push(`<text${labelRot} x="${lp.x}" y="${lp.y}" text-anchor="${anchorTextAnchor(s.labelAnchor)}" dominant-baseline="${anchorBaseline(s.labelAnchor)}" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${map.style.fontSize}" fill="${esc(map.style.labelColor ?? "#000000")}"${fs}${fw}${ls}>${esc(name)}</text>`);
+    // Labels via the shared layout helper (same lines as the canvas,
+    // including stacked bilingual names). The label point rotates around
+    // the station with station.rotation, like the canvas group does.
+    const rad = ((s.rotation ?? 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const labelLines = stationLabelLines(s, map, s.labelAnchor, opts.bilingualLabels ?? true);
+    for (const [li, lineText] of labelLines.entries()) {
+      let name = lineText.text;
+      if (map.style.textTransform === "uppercase") name = name.toUpperCase();
+      else if (map.style.textTransform === "lowercase") name = name.toLowerCase();
+      const dx = lineText.x - s.position.x;
+      const dy = lineText.y - s.position.y;
+      const rp = rad === 0
+        ? { x: lineText.x, y: lineText.y }
+        : { x: s.position.x + dx * cos - dy * sin, y: s.position.y + dx * sin + dy * cos };
+      const labelRot = s.rotation ? ` transform="rotate(${s.rotation} ${rp.x} ${rp.y})"` : "";
+      const ls = map.style.letterSpacing ? ` letter-spacing="${map.style.letterSpacing}"` : "";
+      const fs = map.style.fontStyle && map.style.fontStyle !== "normal" ? ` font-style="${esc(map.style.fontStyle)}"` : "";
+      const fw = ` font-weight="${li === 0 ? (map.style.fontWeight ?? 500) : 400}"`;
+      const opacity = li > 0 ? ` opacity="0.75"` : "";
+      parts.push(`<text${labelRot} x="${rp.x}" y="${rp.y}" text-anchor="${lineText.textAnchor}" dominant-baseline="${anchorBaseline(s.labelAnchor)}" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${lineText.fontSize}" fill="${esc(map.style.labelColor ?? "#000000")}"${fs}${fw}${ls}${opacity}>${esc(name)}</text>`);
+    }
+  }
+
+  // Standalone labels (Label tool, imported text tags)
+  for (const lb of Object.values(map.labels ?? {})) {
+    const txt = displayName(lb.text, "", map.style.labelLanguage);
+    if (!txt.trim()) continue;
+    parts.push(`<text x="${lb.position.x}" y="${lb.position.y}" text-anchor="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${map.style.fontSize}" fill="${esc(map.style.labelColor ?? "#000000")}">${esc(txt)}</text>`);
   }
 
   parts.push(`</svg>`);
@@ -229,8 +280,8 @@ export function svgToPNG(svg: string, scale = 2): Promise<Blob> {
   });
 }
 
-export async function downloadPNG(map: MetroMap, filename: string): Promise<void> {
-  const svg = toSVGString(map, { showGrid: false });
+export async function downloadPNG(map: MetroMap, filename: string, opts?: RenderOptions): Promise<void> {
+  const svg = toSVGString(map, { showGrid: false, ...opts });
   const blob = await svgToPNG(svg, 2);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -244,10 +295,10 @@ export async function downloadPNG(map: MetroMap, filename: string): Promise<void
 
 /**
  * PDF via the browser print path: open a clean page with the SVG and invoke
- * print (the user picks ?œSave as PDF??. No Rust/print-js dependency (MIT-safe).
+ * print (the user picks ?ï¿½Save as PDF??. No Rust/print-js dependency (MIT-safe).
  */
-export function printPDF(map: MetroMap): void {
-  const svg = toSVGString(map, { showGrid: false });
+export function printPDF(map: MetroMap, opts?: RenderOptions): void {
+  const svg = toSVGString(map, { showGrid: false, ...opts });
   const title = map.meta.title || "Map";
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{margin:24px}svg{max-width:100%;height:auto}</style></head><body>${svg}</body></html>`;
   const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));

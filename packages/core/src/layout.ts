@@ -41,14 +41,21 @@ export function routedPoints(a: import("./types.js").Vec2, b: import("./types.js
   return [a, b];
 }
 
-/** Expand station chains into routed map points (elbow + waypoints per segment). */
-export function chainPoints(
+export interface ChainGeometry {
+  points: Vec2[];
+  /** Indices inside `points` that correspond to real stations (not waypoints). */
+  stationIndices: Set<number>;
+}
+
+/** Expand station chains into routed map points, tracking which indices are stations. */
+export function chainPointsWithMeta(
   map: MetroMap,
   chain: string[],
   lineId?: string,
   offsets?: Map<string, Map<number, number>>,
-): import("./types.js").Vec2[] {
-  const pts: import("./types.js").Vec2[] = [];
+): ChainGeometry {
+  const pts: Vec2[] = [];
+  const stationIndices = new Set<number>();
   const line = lineId ? map.lines[lineId] : undefined;
   for (let i = 0; i < chain.length - 1; i++) {
     const fromId = chain[i]!;
@@ -70,16 +77,41 @@ export function chainPoints(
     }
 
     if (lineId && offsets && segIdx >= 0) {
-      const off = offsets.get(lineId)?.get(segIdx) ?? 0;
+      let off = offsets.get(lineId)?.get(segIdx) ?? 0;
+      // Offsets are assigned per track, but offsetPolyline offsets along the
+      // segment's own normal, which flips with direction. Normalize against
+      // the canonical (sorted-id) track direction so two lines sharing a
+      // track in opposite directions end up on opposite sides, not stacked.
+      if (off && fromId > toId) off = -off;
       if (off) {
         routed = offsetPolyline(routed, off);
       }
     }
 
-    if (i === 0) pts.push(...routed);
-    else pts.push(...routed.slice(1));
+    // Join to the previous point only when it actually was emitted; after a
+    // skipped (dangling) segment the next valid segment starts fresh.
+    const last = pts[pts.length - 1];
+    if (last && last.x === routed[0]!.x && last.y === routed[0]!.y) {
+      stationIndices.add(pts.length - 1);
+      pts.push(...routed.slice(1));
+      stationIndices.add(pts.length - 1);
+    } else {
+      stationIndices.add(pts.length);
+      pts.push(...routed);
+      stationIndices.add(pts.length - 1);
+    }
   }
-  return pts;
+  return { points: pts, stationIndices };
+}
+
+/** Expand station chains into routed map points (elbow + waypoints per segment). */
+export function chainPoints(
+  map: MetroMap,
+  chain: string[],
+  lineId?: string,
+  offsets?: Map<string, Map<number, number>>,
+): import("./types.js").Vec2[] {
+  return chainPointsWithMeta(map, chain, lineId, offsets).points;
 }
 
 export interface ParallelOffsets {
@@ -251,7 +283,9 @@ export function stationLabelLines(
     ];
   }
 
-  const raw = displayName(station.name, "Station", map.style.labelLanguage);
+  const raw = displayName(station.name, "", map.style.labelLanguage);
+  // No name means no label; don't invent a phantom "Station" caption.
+  if (!raw.trim()) return [];
   return [{ text: raw, x, y, fontSize: fs, textAnchor }];
 }
 
@@ -275,6 +309,10 @@ export function labelBox(
   bilingual = true,
 ): Box {
   const boxes = stationLabelLines(station, map, anchor, bilingual).map(textLineBox);
+  if (boxes.length === 0) {
+    const p = station.position;
+    return { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  }
   return {
     x0: Math.min(...boxes.map((b) => b.x0)),
     y0: Math.min(...boxes.map((b) => b.y0)),

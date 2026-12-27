@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { displayName, type Anchor, type Station, type StationKind } from "@nodal/core";
+import { displayName, type Anchor, type Line, type Station, type StationKind } from "@nodal/core";
 import { t } from "../i18n.js";
 import { TRANSIT_PALETTE } from "../palette.js";
 import { useEditor } from "../store/useEditor.js";
@@ -24,19 +24,22 @@ import {
   TrashIcon,
 } from "./Icons.js";
 
-/** Collapsible section. Open state lives in the editor store (keyed by title)
- * so sections inside selection-conditional blocks keep their state when the
- * selection changes or stations are connected. */
+/** Collapsible section. Open state lives in the editor store (keyed by a
+ * stable section id, not the localized title, so sections keep their state
+ * across selection changes, station connects, and language switches). */
 function CollapsibleSection({
   title,
   children,
   defaultOpen = true,
+  sectionId,
 }: {
   title: string;
   children: React.ReactNode;
   defaultOpen?: boolean;
+  sectionId?: string;
 }) {
-  const stored = useEditor((s) => s.openSections[title]);
+  const key = sectionId ?? title;
+  const stored = useEditor((s) => s.openSections[key]);
   const setSectionOpen = useEditor((s) => s.setSectionOpen);
   const open = stored ?? defaultOpen;
   return (
@@ -44,7 +47,7 @@ function CollapsibleSection({
       <button
         type="button"
         className="panel-section-header"
-        onClick={() => setSectionOpen(title, !open)}
+        onClick={() => setSectionOpen(key, !open)}
         aria-expanded={open}
       >
         <span>{title}</span>
@@ -56,9 +59,10 @@ function CollapsibleSection({
 }
 
 /**
- * Number input that keeps the user's draft while typing. A plain controlled
- * input bound to a parsed number snaps "-" or "" back to 0, which made
- * negative station coordinates / label nudges hard to type.
+ * Number input with a local draft. Typing only edits the draft; the value is
+ * committed on blur or Enter, so intermediate keystrokes ("-", "-1" on the
+ * way to "-120") never move the station. A plain controlled input bound to a
+ * parsed number also snaps "-" or "" back to 0 and cannot take negatives.
  */
 function NumberField({
   value,
@@ -72,7 +76,11 @@ function NumberField({
   step?: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? String(Math.round(value));
+  const shown = draft ?? (Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100));
+  const commit = (raw: string) => {
+    const n = Number(raw);
+    if (raw.trim() !== "" && Number.isFinite(n)) onCommit(n);
+  };
   return (
     <input
       type="number"
@@ -80,12 +88,51 @@ function NumberField({
       aria-label={ariaLabel}
       step={step}
       value={shown}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        const n = Number(e.target.value);
-        if (e.target.value.trim() !== "" && Number.isFinite(n)) onCommit(n);
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== null) commit(draft);
+        setDraft(null);
       }}
-      onBlur={() => setDraft(null)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
+    />
+  );
+}
+
+const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+/**
+ * Hex color text field with a local draft, committed on blur/Enter only when
+ * the text is a valid hex color. Typing a partial value never writes an
+ * invalid color into the map.
+ */
+function HexField({
+  value,
+  onCommit,
+  ariaLabel,
+}: {
+  value: string;
+  onCommit: (v: string) => void;
+  ariaLabel: string;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = (draft ?? value.toUpperCase());
+  return (
+    <input
+      type="text"
+      className="prop-input"
+      aria-label={ariaLabel}
+      value={shown}
+      style={{ fontFamily: "var(--font-mono)" }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== null && HEX_COLOR_RE.test(draft.trim())) onCommit(draft.trim());
+        setDraft(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
     />
   );
 }
@@ -100,6 +147,66 @@ function PropRow({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
+/** Order stations along a line's segments (handles chains, branches, loops). */
+function getLineStations(line: Line, stations: Record<string, Station>): Station[] {
+  if (line.segments.length === 0) return [];
+  const adj = new Map<string, string[]>();
+  const allIds: string[] = [];
+  const seenInSeg = new Set<string>();
+
+  const addEdge = (a: string, b: string) => {
+    if (!stations[a] || !stations[b]) return;
+    if (!adj.has(a)) adj.set(a, []);
+    if (!adj.has(b)) adj.set(b, []);
+    if (!adj.get(a)!.includes(b)) adj.get(a)!.push(b);
+    if (!adj.get(b)!.includes(a)) adj.get(b)!.push(a);
+    if (!seenInSeg.has(a)) {
+      seenInSeg.add(a);
+      allIds.push(a);
+    }
+    if (!seenInSeg.has(b)) {
+      seenInSeg.add(b);
+      allIds.push(b);
+    }
+  };
+
+  for (const seg of line.segments) {
+    addEdge(seg.from, seg.to);
+  }
+
+  const visited = new Set<string>();
+  const ordered: Station[] = [];
+
+  const traverseFrom = (start: string) => {
+    const stack = [start];
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (visited.has(cur)) continue;
+      visited.add(cur);
+      const st = stations[cur];
+      if (st) ordered.push(st);
+      const neighbors = adj.get(cur) ?? [];
+      for (let i = neighbors.length - 1; i >= 0; i--) {
+        const next = neighbors[i]!;
+        if (!visited.has(next)) stack.push(next);
+      }
+    }
+  };
+
+  // Start from degree-1 endpoints first so simple lines read start-to-end
+  for (const id of allIds) {
+    if (!visited.has(id) && (adj.get(id)?.length ?? 0) === 1) {
+      traverseFrom(id);
+    }
+  }
+  // Then cover any remaining cycles / isolated nodes
+  for (const id of allIds) {
+    if (!visited.has(id)) traverseFrom(id);
+  }
+
+  return ordered;
+}
+
 /** Left Docked Panel: Lines & History Tabs */
 export function LinesPanel() {
   const tab = useEditor((s) => s.linesPanelTab);
@@ -107,8 +214,10 @@ export function LinesPanel() {
   const map = useEditor((s) => s.map);
   const stack = useEditor((s) => s.stack);
   const activeLineId = useEditor((s) => s.activeLineId);
+  const selectedStationId = useEditor((s) => s.selectedStationId);
   const setActiveLine = useEditor((s) => s.setActiveLine);
   const selectLine = useEditor((s) => s.selectLine);
+  const selectStation = useEditor((s) => s.selectStation);
   const addLine = useEditor((s) => s.addLine);
   const hiddenLineIds = useEditor((s) => s.hiddenLineIds);
   const toggleLineVisibility = useEditor((s) => s.toggleLineVisibility);
@@ -116,6 +225,7 @@ export function LinesPanel() {
   const tr = (k: string) => t(uiLang, k);
 
   const [name, setName] = useState("");
+  const [expandedLineId, setExpandedLineId] = useState<string | null>(null);
   const lines = Object.values(map.lines);
   const historyList = stack.history();
 
@@ -146,7 +256,7 @@ export function LinesPanel() {
       <div className="panel-content">
         {tab === "lines" ? (
           <>
-            <CollapsibleSection title={tr("TransitLines")} defaultOpen={true}>
+            <CollapsibleSection sectionId="lines-transit" title={tr("TransitLines")} defaultOpen={true}>
               {lines.length === 0 ? (
                 <p style={{ margin: "4px 0", fontSize: "var(--text-12)", color: "var(--color-text-secondary)" }}>
                   {tr("NoLinesYet")}
@@ -156,43 +266,90 @@ export function LinesPanel() {
                   {lines.map((l) => {
                     const isHidden = !!hiddenLineIds[l.id];
                     const isActive = l.id === activeLineId;
+                    const isExpanded = expandedLineId === l.id;
+                    const lineStations = isExpanded ? getLineStations(l, map.stations) : [];
                     return (
-                      <div
-                        key={l.id}
-                        className="line-item"
-                        aria-current={isActive ? "true" : "false"}
-                        style={{ opacity: isHidden ? 0.5 : 1 }}
-                      >
-                        <button
-                          type="button"
-                          className="btn btn-tool icon-btn"
-                          style={{ width: 20, height: 20, padding: 0 }}
-                          aria-label={isHidden ? "Show line" : "Hide line"}
-                          title={isHidden ? "Show line" : "Hide line"}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleLineVisibility(l.id);
-                          }}
-                        >
-                          {isHidden ? <EyeOffIcon /> : <EyeIcon />}
-                        </button>
-                        <span
-                          className="line-swatch"
-                          style={{ background: l.color }}
-                          aria-hidden="true"
-                        />
-                        <span
-                          className="line-name"
+                      <div key={l.id} role="listitem" className="line-group">
+                        <div
+                          className="line-item"
+                          aria-current={isActive ? "true" : "false"}
+                          aria-expanded={isExpanded}
+                          style={{ opacity: isHidden ? 0.5 : 1 }}
                           onClick={() => {
                             setActiveLine(l.id);
                             selectLine(l.id);
+                            setExpandedLineId((prev) => (prev === l.id ? null : l.id));
                           }}
                         >
-                          {displayName(l.name, tr("Line"))}
-                        </span>
-                        <span className="line-badge" title="Number of connected segments">
-                          {l.segments.length}s
-                        </span>
+                          <button
+                            type="button"
+                            className="btn btn-tool icon-btn"
+                            style={{ width: 20, height: 20, padding: 0 }}
+                            aria-label={isHidden ? "Show line" : "Hide line"}
+                            title={isHidden ? "Show line" : "Hide line"}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleLineVisibility(l.id);
+                            }}
+                          >
+                            {isHidden ? <EyeOffIcon /> : <EyeIcon />}
+                          </button>
+                          <span
+                            className="line-swatch"
+                            style={{ background: l.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="line-name">
+                            {displayName(l.name, tr("Line"), map.style.labelLanguage)}
+                          </span>
+                          <span className="line-badge" title="Number of connected segments">
+                            {l.segments.length}s
+                          </span>
+                          <ChevronDownIcon
+                            className={`line-chevron${isExpanded ? " is-open" : ""}`}
+                          />
+                        </div>
+
+                        {isExpanded && (
+                          <div className="line-stations" role="list">
+                            <span
+                              className="line-stations-rail"
+                              style={{ background: l.color }}
+                              aria-hidden="true"
+                            />
+                            {lineStations.length === 0 ? (
+                              <div className="line-stations-empty">
+                                {tr("NoStationsOnLine")}
+                              </div>
+                            ) : (
+                              lineStations.map((st) => {
+                                const isStSelected = selectedStationId === st.id;
+                                return (
+                                  <button
+                                    key={st.id}
+                                    type="button"
+                                    role="listitem"
+                                    className={`line-station-item${isStSelected ? " is-selected" : ""}`}
+                                    aria-current={isStSelected ? "true" : undefined}
+                                    onClick={() => {
+                                      setActiveLine(l.id);
+                                      selectStation(st.id);
+                                    }}
+                                  >
+                                    <span
+                                      className={`line-station-dot kind-${st.kind}`}
+                                      style={{ borderColor: l.color }}
+                                      aria-hidden="true"
+                                    />
+                                    <span className="line-station-name">
+                                      {displayName(st.name, st.id, map.style.labelLanguage)}
+                                    </span>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -225,7 +382,7 @@ export function LinesPanel() {
             </CollapsibleSection>
 
             {/* Transit Swatch Presets */}
-            <CollapsibleSection title={tr("QuickSwatches")} defaultOpen={true}>
+            <CollapsibleSection sectionId="lines-swatches" title={tr("QuickSwatches")} defaultOpen={true}>
               <div style={{ fontSize: "var(--text-11)", color: "var(--color-text-secondary)", marginBottom: 4 }}>
                 {tr("GlobalPaletteStandards")}
               </div>
@@ -250,7 +407,7 @@ export function LinesPanel() {
             </CollapsibleSection>
           </>
         ) : (
-          <CollapsibleSection title={tr("ActionStack")} defaultOpen={true}>
+          <CollapsibleSection sectionId="lines-history" title={tr("ActionStack")} defaultOpen={true}>
             <div className="history-list">
               {historyList.length === 0 ? (
                 <div style={{ padding: "8px", fontSize: "var(--text-12)", color: "var(--color-text-secondary)" }}>
@@ -369,7 +526,7 @@ export function PropertiesPanel() {
   const setLetterSpacing = useEditor((s) => s.setLetterSpacing);
   const setStationRadius = useEditor((s) => s.setStationRadius);
   const setGridStep = useEditor((s) => s.setGridStep);
-  const cornerRadius = useEditor((s) => s.cornerRadius);
+  const cornerRadius = map.style.cornerRadius;
   const setCornerRadius = useEditor((s) => s.setCornerRadius);
   const setLabelLanguage = useEditor((s) => s.setLabelLanguage);
   const avoidLabelOverlaps = useEditor((s) => s.avoidLabelOverlaps);
@@ -441,13 +598,13 @@ export function PropertiesPanel() {
           <>
             {station && (
               <>
-                <CollapsibleSection title={tr("StationIdentity")} defaultOpen={true}>
+                <CollapsibleSection sectionId="station-identity" title={tr("StationIdentity")} defaultOpen={true}>
                   <PropRow label={tr("StationNameMain")}>
                     <input
                       type="text"
                       className="prop-input"
-                      value={station.name["en"] ?? ""}
-                      onChange={(e) => renameStation(station.id, e.target.value, "en")}
+                      value={station.name["zh-TW"] ?? station.name["zh"] ?? ""}
+                      onChange={(e) => renameStation(station.id, e.target.value, "zh-TW")}
                     />
                   </PropRow>
                   <PropRow label={tr("StationNameSub")}>
@@ -455,8 +612,8 @@ export function PropertiesPanel() {
                       type="text"
                       className="prop-input"
                       placeholder={tr("OptionalStationName")}
-                      value={station.name["zh-TW"] ?? ""}
-                      onChange={(e) => renameStation(station.id, e.target.value, "zh-TW")}
+                      value={station.name["en"] ?? ""}
+                      onChange={(e) => renameStation(station.id, e.target.value, "en")}
                     />
                     {(station.name["zh-TW"] || station.name["zh"]) && (
                       <button
@@ -499,7 +656,7 @@ export function PropertiesPanel() {
                   </PropRow>
                 </CollapsibleSection>
 
-                <CollapsibleSection title="Custom Station Marks">
+                <CollapsibleSection sectionId="station-custom-marks" title="Custom Station Marks">
                   <div className="station-custom-marks">
                     <button type="button" className="btn btn-sm" onClick={() => setMarkEditor({})}><PlusIcon />Create station mark</button>
                     {Object.values(map.stationSymbols ?? {}).length ? <div className="station-mark-library" role="group" aria-label="Saved station marks">
@@ -509,7 +666,7 @@ export function PropertiesPanel() {
                   </div>
                 </CollapsibleSection>
 
-                <CollapsibleSection title={tr("TransformPosition")} defaultOpen={true}>
+                <CollapsibleSection sectionId="station-position" title={tr("TransformPosition")} defaultOpen={true}>
                   <div className="station-coordinate-fields">
                     <PropRow label="X">
                       <NumberField
@@ -587,7 +744,7 @@ export function PropertiesPanel() {
                   </div>
                 </CollapsibleSection>
 
-                <CollapsibleSection title={tr("LabelPlacement")} defaultOpen={true}>
+                <CollapsibleSection sectionId="station-label" title={tr("LabelPlacement")} defaultOpen={true}>
                   <div className="label-placement">
                     <div className="anchor-grid" role="group" aria-label={tr("Anchor")}>
                       {ANCHOR_MATRIX.map((row, rIdx) =>
@@ -669,7 +826,7 @@ export function PropertiesPanel() {
 
             {line && (
               <>
-                <CollapsibleSection title={tr("LineProperties")} defaultOpen={true}>
+                <CollapsibleSection sectionId="line-properties" title={tr("LineProperties")} defaultOpen={true}>
                   <PropRow label={tr("LineName")}>
                     <input
                       type="text"
@@ -685,13 +842,7 @@ export function PropertiesPanel() {
                       onChange={(e) => setLineColor(line.id, e.target.value)}
                       style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
                     />
-                    <input
-                      type="text"
-                      className="prop-input"
-                      value={line.color.toUpperCase()}
-                      onChange={(e) => setLineColor(line.id, e.target.value)}
-                      style={{ fontFamily: "var(--font-mono)" }}
-                    />
+                    <HexField value={line.color} ariaLabel={tr("Color")} onCommit={(c) => setLineColor(line.id, c)} />
                   </PropRow>
 
                   <div className="swatch-palette">
@@ -708,7 +859,7 @@ export function PropertiesPanel() {
                   </div>
                 </CollapsibleSection>
 
-                <CollapsibleSection title={tr("StrokeStyling")} defaultOpen={true}>
+                <CollapsibleSection sectionId="line-stroke" title={tr("StrokeStyling")} defaultOpen={true}>
                   <PropRow label={tr("Style")}>
                     <select
                       className="prop-input"
@@ -728,11 +879,11 @@ export function PropertiesPanel() {
                       max={24}
                       step={1}
                       className="prop-slider"
-                      value={line.width ?? 8}
-                      onChange={(e) => setLineWidth(line.id, Number(e.target.value) || 8)}
+                      value={line.width ?? 10}
+                      onChange={(e) => setLineWidth(line.id, Number(e.target.value) || 10)}
                     />
                     <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 28, textAlign: "right" }}>
-                      {line.width ?? 8}px
+                      {line.width ?? 10}px
                     </span>
                   </PropRow>
 
@@ -779,7 +930,7 @@ export function PropertiesPanel() {
 
         {tab === "map" && (
           <>
-            <CollapsibleSection title={tr("MapTemplate")} defaultOpen={true}>
+            <CollapsibleSection sectionId="map-template" title={tr("MapTemplate")} defaultOpen={true}>
               <p style={{ margin: "0 0 8px", fontSize: "var(--text-12)", color: "var(--color-text-secondary)" }}>
                 {tr("MapTemplateDesc")}
               </p>
@@ -819,16 +970,16 @@ export function PropertiesPanel() {
                     e.target.value = "";
                     if (!f) return;
                     try {
-                      const { validateTemplate, applyTemplate } = await import("@nodal/core");
+                      const { validateTemplate } = await import("@nodal/core");
                       const parsed = JSON.parse(await f.text());
                       const issues = validateTemplate(parsed);
                       if (issues.length) {
                         useEditor.getState().setError("Template invalid: " + issues[0] + ". See docs/TEMPLATES.md.");
                         return;
                       }
-                      const next = applyTemplate(useEditor.getState().map, parsed);
-                      useEditor.getState().loadMap(next);
-                      useEditor.getState().setToast(`Template applied: ${parsed.name}`);
+                      // Go through the undoable store action, not loadMap,
+                      // so applying a template keeps the undo history.
+                      useEditor.getState().applyTemplate(parsed);
                     } catch {
                       useEditor.getState().setError("Couldn't read that template. Use a .json file.");
                     }
@@ -836,7 +987,7 @@ export function PropertiesPanel() {
                 />
               </label>
             </CollapsibleSection>
-            <CollapsibleSection title={tr("MapCanvas")} defaultOpen={true}>
+            <CollapsibleSection sectionId="map-canvas" title={tr("MapCanvas")} defaultOpen={true}>
               <PropRow label={tr("Background")}>
                 <input
                   type="color"
@@ -844,13 +995,7 @@ export function PropertiesPanel() {
                   onChange={(e) => setMapBackground(e.target.value)}
                   style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
                 />
-                <input
-                  type="text"
-                  className="prop-input"
-                  value={map.style.background.toUpperCase()}
-                  onChange={(e) => setMapBackground(e.target.value)}
-                  style={{ fontFamily: "var(--font-mono)" }}
-                />
+                <HexField value={map.style.background} ariaLabel={tr("Background")} onCommit={setMapBackground} />
               </PropRow>
 
               <PropRow label={tr("GridStep")}>
@@ -881,11 +1026,11 @@ export function PropertiesPanel() {
                 <span style={{ fontSize: "var(--text-11)", fontFamily: "var(--font-mono)", width: 28, textAlign: "right" }}>
                   {cornerRadius}px
                 </span>
-                <button type="button" className="btn btn-tool btn-sm" title={tr("Reset")} onClick={() => setCornerRadius(map.style.cornerRadius ?? 18)}>{tr("Reset")}</button>
+                <button type="button" className="btn btn-tool btn-sm" title={tr("Reset")} onClick={() => setCornerRadius(36)}>{tr("Reset")}</button>
               </PropRow>
             </CollapsibleSection>
 
-            <CollapsibleSection title={tr("TypographyDimensions")} defaultOpen={true}>
+            <CollapsibleSection sectionId="map-typography" title={tr("TypographyDimensions")} defaultOpen={true}>
               <PropRow label={tr("StationSize")}>
                 <input
                   type="range"
@@ -1028,7 +1173,7 @@ export function PropertiesPanel() {
               </div>
             </CollapsibleSection>
 
-            <CollapsibleSection title={tr("TransitDiagramFeatures")} defaultOpen={true}>
+            <CollapsibleSection sectionId="map-features" title={tr("TransitDiagramFeatures")} defaultOpen={true}>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-12)", cursor: "pointer" }}>
                   <input
@@ -1062,7 +1207,7 @@ export function PropertiesPanel() {
         )}
 
         {tab === "align" && (
-          <CollapsibleSection title={tr("AlignmentTools")} defaultOpen={true}>
+          <CollapsibleSection sectionId="align-tools" title={tr("AlignmentTools")} defaultOpen={true}>
             <div style={{ fontSize: "var(--text-11)", color: "var(--color-text-secondary)", marginBottom: 10 }}>
               {tr("AlignmentDesc")}
             </div>

@@ -79,6 +79,48 @@ describe("renderer/svg", () => {
     expect(stationLabelPos(m, "a").x).toBe(50 + stationSymbolExtent(m, m.stations.a) + 8);
   });
 
+  it("draws standalone labels and skips empty names", () => {
+    const m = emptyMap();
+    m.stations["a"] = { id: "a", name: { en: "" }, position: { x: 0, y: 0 }, kind: "normal", labelAnchor: "N" };
+    m.labels["t1"] = { id: "t1", targetId: "t1", targetKind: "line", text: { en: "Airport" }, position: { x: 40, y: 50 }, anchor: "N" };
+    const svg = toSVGString(m);
+    expect(svg).toContain("Airport");
+    expect(svg).not.toContain("Untitled station");
+  });
+
+  it("exports stacked bilingual labels by default and a single line when disabled", () => {
+    const m = emptyMap();
+    m.stations["a"] = { id: "a", name: { en: "Central", "zh-TW": "中央" }, position: { x: 0, y: 0 }, kind: "normal", labelAnchor: "N" };
+    const both = toSVGString(m);
+    expect(both).toContain("中央");
+    expect(both).toContain("Central");
+    const single = toSVGString(m, { bilingualLabels: false });
+    expect(single).toContain("Central");
+    expect(single).not.toContain("中央");
+  });
+
+  it("rotates exported label positions with the station", () => {
+    const m = emptyMap();
+    m.stations["a"] = { id: "a", name: { en: "A" }, position: { x: 100, y: 100 }, kind: "normal", labelAnchor: "N", rotation: 180 };
+    const svg = toSVGString(m);
+    // Unrotated label point is (100, 84); rotating 180° around the station
+    // puts it below the station at (100, 116).
+    expect(svg).toContain('y="116"');
+  });
+
+  it("includes long edge labels in export bounds", () => {
+    const m = emptyMap();
+    m.stations["a"] = {
+      id: "a",
+      name: { en: "Averylongstationnamethatexceedsthepad" },
+      position: { x: 0, y: 0 },
+      kind: "normal",
+      labelAnchor: "E",
+    };
+    const b = computeBounds(m);
+    expect(b.x + b.w).toBeGreaterThan(300);
+  });
+
   it("includes custom mark extents in export bounds at large station radii", () => {
     const m = emptyMap();
     m.style.stationRadius = 120;

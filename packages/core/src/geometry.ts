@@ -81,18 +81,28 @@ export function offsetSegment(a: Vec2, b: Vec2, offset: number): [Vec2, Vec2] {
 }
 
 /**
- * Insert rounded corners at every vertex.
- * Returns a polyline of interpolated points approximating arcs.
+ * Insert rounded corners at interior vertices (optionally skipping indices in
+ * `skipIndices`, e.g. station centers that the line must pass through).
+ * Returns a polyline of smoothly interpolated points approximating arcs.
  * `radius` is clamped to half the shorter adjacent edge.
- * Pure & testable; the renderer turns the result into path `d`.
+ * Pure & testable; for crisp vector output prefer `roundedSvgPath`.
  */
-export function roundedPolyline(points: Vec2[], radius: number): Vec2[] {
+export function roundedPolyline(
+  points: Vec2[],
+  radius: number,
+  skipIndices?: ReadonlySet<number>,
+): Vec2[] {
   if (points.length < 3 || radius <= 0) return [...points];
+  const STEPS = 12;
   const out: Vec2[] = [points[0]!];
   for (let i = 1; i < points.length - 1; i++) {
     const prev = points[i - 1]!;
     const curr = points[i]!;
     const next = points[i + 1]!;
+    if (skipIndices?.has(i)) {
+      out.push(curr);
+      continue;
+    }
     const d1 = distance(curr, prev);
     const d2 = distance(next, curr);
     const r = Math.min(radius, d1 / 2, d2 / 2);
@@ -102,19 +112,70 @@ export function roundedPolyline(points: Vec2[], radius: number): Vec2[] {
     }
     const dirIn = scale(sub(prev, curr), 1 / d1);
     const dirOut = scale(sub(next, curr), 1 / d2);
+    // Nearly collinear vertices need no curve.
+    const dot = dirIn.x * dirOut.x + dirIn.y * dirOut.y;
+    if (dot < -0.999) {
+      out.push(curr);
+      continue;
+    }
     const pIn = add(curr, scale(dirIn, r));
     const pOut = add(curr, scale(dirOut, r));
     out.push(pIn);
-    // Quadratic Bézier midpoint approximation (1 control point → 3 samples).
-    const cx = curr;
-    const mid1 = qbez(pIn, cx, pOut, 0.33);
-    const mid2 = qbez(pIn, cx, pOut, 0.66);
-    out.push(mid1, mid2);
-    // pOut becomes the next segment start; push it as vertex.
+    for (let s = 1; s < STEPS; s++) {
+      out.push(qbez(pIn, curr, pOut, s / STEPS));
+    }
     out.push(pOut);
   }
   out.push(points[points.length - 1]!);
   return out;
+}
+
+/**
+ * Build a crisp native SVG path string (`M`/`L`/`Q`) with rounded corners at
+ * interior vertices. Vertices in `skipIndices` (such as station centers) stay
+ * exact so lines always pass directly through stations while waypoint bends
+ * render as smooth vector quadratic Bézier curves at any zoom level.
+ */
+export function roundedSvgPath(
+  points: Vec2[],
+  radius: number,
+  skipIndices?: ReadonlySet<number>,
+): string {
+  if (points.length === 0) return "";
+  if (points.length < 3 || radius <= 0) return svgPath(points);
+
+  const fmt = (p: Vec2) => `${p.x.toFixed(2)} ${p.y.toFixed(2)}`;
+  const cmds: string[] = [`M${fmt(points[0]!)}`];
+
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1]!;
+    const curr = points[i]!;
+    const next = points[i + 1]!;
+    if (skipIndices?.has(i)) {
+      cmds.push(`L${fmt(curr)}`);
+      continue;
+    }
+    const d1 = distance(curr, prev);
+    const d2 = distance(next, curr);
+    const r = Math.min(radius, d1 / 2, d2 / 2);
+    if (r <= 0.5) {
+      cmds.push(`L${fmt(curr)}`);
+      continue;
+    }
+    const dirIn = scale(sub(prev, curr), 1 / d1);
+    const dirOut = scale(sub(next, curr), 1 / d2);
+    const dot = dirIn.x * dirOut.x + dirIn.y * dirOut.y;
+    if (dot < -0.999) {
+      cmds.push(`L${fmt(curr)}`);
+      continue;
+    }
+    const pIn = add(curr, scale(dirIn, r));
+    const pOut = add(curr, scale(dirOut, r));
+    cmds.push(`L${fmt(pIn)}`, `Q${fmt(curr)} ${fmt(pOut)}`);
+  }
+
+  cmds.push(`L${fmt(points[points.length - 1]!)}`);
+  return cmds.join(" ");
 }
 
 function qbez(p0: Vec2, p1: Vec2, p2: Vec2, t: number): Vec2 {

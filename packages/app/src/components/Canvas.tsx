@@ -1,12 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  chainPoints,
+  anchorBaseline,
+  chainPointsWithMeta,
   computeParallelOffsets,
   lineChains,
   displayName,
-  roundedPolyline,
+  roundedSvgPath,
   stationLabelLines,
-  svgPath,
   type Line,
   type Station,
   type StationLabelLine,
@@ -70,6 +70,7 @@ const MiniMap = memo(function MiniMap({
   canvasHeight: number;
 }) {
   const toggleMiniMap = useEditor((s) => s.toggleMiniMap);
+  const hiddenLineIds = useEditor((s) => s.hiddenLineIds);
   const stationList = Object.values(stations);
 
   // Derive bounding box
@@ -93,10 +94,13 @@ const MiniMap = memo(function MiniMap({
 
   const onMiniMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / rect.width;
-    const ny = (e.clientY - rect.top) / rect.height;
-    const targetMapX = minX + nx * mapW;
-    const targetMapY = minY + ny * mapH;
+    // The SVG uses the default preserveAspectRatio="xMidYMid meet": content
+    // is scaled uniformly and centered, not stretched edge to edge.
+    const scale = Math.min(rect.width / mapW, rect.height / mapH);
+    const offsetX = (rect.width - mapW * scale) / 2;
+    const offsetY = (rect.height - mapH * scale) / 2;
+    const targetMapX = minX + (e.clientX - rect.left - offsetX) / scale;
+    const targetMapY = minY + (e.clientY - rect.top - offsetY) / scale;
     setViewport({
       x: vw / 2 - targetMapX * viewport.k,
       y: vh / 2 - targetMapY * viewport.k,
@@ -123,7 +127,7 @@ const MiniMap = memo(function MiniMap({
         onClick={onMiniMapClick}
       >
         {/* Simplified lines */}
-        {Object.values(lines).map((l) =>
+        {Object.values(lines).filter((l) => !hiddenLineIds[l.id]).map((l) =>
           l.segments.map((s, idx) => {
             const a = stations[s.from];
             const b = stations[s.to];
@@ -300,7 +304,7 @@ const StationMarker = memo(function StationMarker({
             x={line.x}
             y={line.y}
             textAnchor={line.textAnchor}
-            dominantBaseline="auto"
+            dominantBaseline={anchorBaseline(station.labelAnchor)}
             fontFamily={text.fontFamily}
             fontSize={line.fontSize}
             fontWeight={lineIndex === 0 ? text.fontWeight : 400}
@@ -402,7 +406,7 @@ function DPadController({
           title="Pan Left"
           aria-label="Pan Left"
         >
-          ?ï¿½
+          ?ï¿?
         </button>
         <button
           type="button"
@@ -472,7 +476,6 @@ export function Canvas() {
   const setViewport = useEditor((s) => s.setViewport);
   const selectedStationId = useEditor((s) => s.selectedStationId);
   const activeLineId = useEditor((s) => s.activeLineId);
-  const cornerRadius = useEditor((s) => s.cornerRadius);
   const addStation = useEditor((s) => s.addStation);
   const duplicateStation = useEditor((s) => s.duplicateStation);
   const moveStation = useEditor((s) => s.moveStation);
@@ -553,21 +556,33 @@ export function Canvas() {
   const stationCount = Object.keys(map.stations).length;
 
   // Geometry only changes when the map or corner radius changes, so keep it
-  // out of the pointer-move hot path.
+  // out of the pointer-move hot path. Corner radius lives in map.style, the
+  // same value the export uses.
+  const cornerRadius = map.style.cornerRadius;
   const parallel = useMemo(() => computeParallelOffsets(map).bySegment, [map]);
+  // While dragging, overlay the live position so lines follow the station
+  // instead of detaching until pointer-up commits the move.
+  const effectiveMap = useMemo(() => {
+    const entries = Object.entries(dragStationPos);
+    if (!entries.length) return map;
+    const stations = { ...map.stations };
+    for (const [id, position] of entries) {
+      if (stations[id]) stations[id] = { ...stations[id], position };
+    }
+    return { ...map, stations };
+  }, [map, dragStationPos]);
   const linePaths = useMemo(() => {
-    const styledMap = { ...map, style: { ...map.style, cornerRadius } };
     const paths: Record<string, string[]> = {};
-    for (const line of Object.values(map.lines)) {
-      paths[line.id] = lineChains(styledMap, line.id)
+    for (const line of Object.values(effectiveMap.lines)) {
+      paths[line.id] = lineChains(effectiveMap, line.id)
         .map((chain) => {
-          const raw = chainPoints(map, chain, line.id, parallel);
-          return raw.length < 2 ? null : svgPath(roundedPolyline(raw, cornerRadius));
+          const { points, stationIndices } = chainPointsWithMeta(effectiveMap, chain, line.id, parallel);
+          return points.length < 2 ? null : roundedSvgPath(points, cornerRadius, stationIndices);
         })
         .filter((d): d is string => Boolean(d));
     }
     return paths;
-  }, [map, cornerRadius, parallel]);
+  }, [effectiveMap, cornerRadius, parallel]);
 
   // One pass over the lines keeps the per-station lookups out of the render.
   const stationIndex = useMemo(() => {
@@ -674,6 +689,9 @@ export function Canvas() {
           zoomOut();
           return;
         }
+        // Unhandled Ctrl/Cmd combos (Ctrl+C/V/A/F...) belong to the browser
+        // or OS; never fall through into the single-letter tool shortcuts.
+        return;
       }
 
       if (k === "v") setTool("select");
@@ -705,6 +723,19 @@ export function Canvas() {
       } else if (k === "escape") {
         selectStation(null);
         setConnectFrom(null);
+        // Cancel everything in flight: a station/connect drag must not
+        // continue (or commit on pointer-up) after Escape.
+        dragRef.current = {
+          kind: "none",
+          startClient: { x: 0, y: 0 },
+          startViewport: { x: 0, y: 0 },
+          stationId: null,
+          startStationPos: null,
+          currentMap: null,
+          moved: false,
+        };
+        setDragStationPos({});
+        setConnectPreview(null);
       } else if (e.key === " ") {
         setSpaceDown(true);
         e.preventDefault();
@@ -717,12 +748,22 @@ export function Canvas() {
       if (e.key === " ") setSpaceDown(false);
       if (e.key === "Shift") setShiftDown(false);
     };
+    // If the window loses focus mid-press, the keyup may never arrive here;
+    // clear the stuck modifier instead of staying in pan/axis-lock forever.
+    const onBlur = () => {
+      setSpaceDown(false);
+      setShiftDown(false);
+    };
 
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onBlur);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onBlur);
     };
   }, [setTool, selectStation, duplicateStation, undo, redo, toggleGrid, toggleSnap, toggleRulers, zoomFit, zoomIn, zoomOut, setShortcutsOpen]);
 
@@ -781,25 +822,54 @@ export function Canvas() {
     const hit = hitStation(mapPt, map.stations, 16 / viewport.k, map.style.stationRadius * 2.5);
     const effectivePan = tool === "pan" || spaceDown || e.button === 1;
 
+    // Measure and Label act on the clicked point itself, even on a station.
+    if (tool === "measure" && !effectivePan) {
+      const s = useEditor.getState();
+      if (!s.measureFrom) {
+        s.setMeasurePoints(mapPt, null);
+      } else {
+        s.setMeasurePoints(s.measureFrom, mapPt);
+        const d = Math.hypot(mapPt.x - s.measureFrom.x, mapPt.y - s.measureFrom.y);
+        s.setToast(`${d.toFixed(0)} units`);
+      }
+      return;
+    }
+
+    if (tool === "label" && !effectivePan) {
+      const text = window.prompt("Label text", "New label");
+      if (text && text.trim()) useEditor.getState().addStandaloneLabel(mapPt, text.trim());
+      return;
+    }
+
     if (!effectivePan && hit) {
       if (tool === "connect") {
         if (!activeLineId) {
           setToast("Add or select a line first.");
           return;
         }
-        if (!connectFrom) {
-          setConnectFrom(hit.id);
-          dragRef.current = {
-            kind: "connect",
-            startClient: client,
-            startViewport: { x: viewport.x, y: viewport.y },
-            stationId: hit.id,
-            startStationPos: null,
-            currentMap: mapPt,
-            moved: true,
-          };
+        // Click-click connecting: a previous click (or the station toolbar)
+        // already chose the start station, so this click completes it.
+        if (connectFrom && hit.id !== connectFrom) {
+          connectStations(activeLineId, connectFrom, hit.id);
+          setConnectFrom(null);
           return;
         }
+        if (connectFrom && hit.id === connectFrom) {
+          // Clicking the start station again cancels instead of moving it.
+          setConnectFrom(null);
+          return;
+        }
+        setConnectFrom(hit.id);
+        dragRef.current = {
+          kind: "connect",
+          startClient: client,
+          startViewport: { x: viewport.x, y: viewport.y },
+          stationId: hit.id,
+          startStationPos: null,
+          currentMap: mapPt,
+          moved: false,
+        };
+        return;
       }
       selectStation(hit.id);
       dragRef.current = {
@@ -820,32 +890,6 @@ export function Canvas() {
       // stay open instead of immediately clearing the selection.
       addStation(pos);
       return;
-    }
-
-    if (tool === "measure" && !effectivePan) {
-      const s = useEditor.getState();
-      if (!s.measureFrom) {
-        s.setMeasurePoints(mapPt, null);
-      } else {
-        s.setMeasurePoints(s.measureFrom, mapPt);
-        const d = Math.hypot(mapPt.x - s.measureFrom.x, mapPt.y - s.measureFrom.y);
-        s.setToast(`${d.toFixed(0)} units`);
-      }
-      return;
-    }
-
-    if (tool === "label" && !effectivePan) {
-      const text = window.prompt("Label text", "New label");
-      if (text && text.trim()) useEditor.getState().addStandaloneLabel(mapPt, text.trim());
-      return;
-    }
-
-    if (tool === "connect" && connectFrom) {
-      if (hit && hit.id !== connectFrom && activeLineId) {
-        connectStations(activeLineId, connectFrom, hit.id);
-        setConnectFrom(null);
-        return;
-      }
     }
 
     // Pan
@@ -919,6 +963,9 @@ export function Canvas() {
       setDragStationPos({ [d.stationId]: pos });
       d.currentMap = pos;
     } else if (d.kind === "connect" || (connectFrom && tool === "connect")) {
+      if (Math.abs(client.x - d.startClient.x) + Math.abs(client.y - d.startClient.y) > 3) {
+        d.moved = true;
+      }
       setConnectPreview(mapPt);
     }
   };
@@ -938,10 +985,17 @@ export function Canvas() {
     } else if (d.kind === "connect" && d.stationId && activeLineId) {
       const hit = hitStation(mapPt, map.stations, 16 / viewport.k, map.style.stationRadius * 2.5);
       if (hit && hit.id !== d.stationId) {
+        // Dragged A to B, or the release of the completing click in
+        // click-click mode (already handled on pointer-down).
         connectStations(activeLineId, d.stationId, hit.id);
+        setConnectFrom(null);
+      } else if (d.moved) {
+        // Dragged but released on empty space or the start station: cancel.
+        setConnectFrom(null);
       }
+      // A plain click (not moved) keeps connectFrom armed so the next click
+      // on another station completes the connection.
       setConnectPreview(null);
-      setConnectFrom(null);
     } else if (d.kind === "pan" && !d.moved) {
       if (tool === "select") selectStation(null);
     }
@@ -964,7 +1018,10 @@ export function Canvas() {
     if (!svg) return;
     const handler = (e: WheelEvent) => {
       e.preventDefault();
-      const factor = Math.exp(-e.deltaY * 0.0012);
+      // deltaMode: 0 = pixels, 1 = lines (Firefox), 2 = pages. Normalize so
+      // a wheel notch zooms by a similar step everywhere.
+      const unit = e.deltaMode === 1 ? 0.04 : e.deltaMode === 2 ? 0.5 : 0.0012;
+      const factor = Math.exp(-e.deltaY * unit);
       const vp = useEditor.getState().viewport;
       const k = Math.min(5, Math.max(0.15, vp.k * factor));
       const rect = canvasRect.current ?? svg.getBoundingClientRect();
@@ -1358,36 +1415,55 @@ export function Canvas() {
             const a = map.stations[tr.from];
             const b = map.stations[tr.to];
             if (!a || !b) return null;
+            const labelText = tr.label ? displayName(tr.label, "", map.style.labelLanguage) : "";
             return (
-              <line
-                key={tr.id}
-                x1={a.position.x}
-                y1={a.position.y}
-                x2={b.position.x}
-                y2={b.position.y}
-                stroke="var(--color-text-secondary)"
-                strokeWidth={3}
-                strokeDasharray="8 6"
-                strokeLinecap="round"
-                style={{ pointerEvents: "none" }}
-              />
+              <g key={tr.id} style={{ pointerEvents: "none" }}>
+                <line
+                  x1={a.position.x}
+                  y1={a.position.y}
+                  x2={b.position.x}
+                  y2={b.position.y}
+                  stroke="var(--color-text-secondary)"
+                  strokeWidth={3}
+                  strokeDasharray="8 6"
+                  strokeLinecap="round"
+                />
+                {labelText && (
+                  <text
+                    x={(a.position.x + b.position.x) / 2}
+                    y={(a.position.y + b.position.y) / 2 - 6}
+                    textAnchor="middle"
+                    fontFamily={map.style.fontFamily ?? "Noto Sans, sans-serif"}
+                    fontSize={map.style.fontSize - 2}
+                    strokeWidth={3}
+                    paintOrder="stroke"
+                    style={{ fill: "var(--color-text)", stroke: map.style.background }}
+                  >
+                    {labelText}
+                  </text>
+                )}
+              </g>
             );
           })}
 
           {/* Standalone labels */}
-          {Object.values(map.labels).map((lb) => (
-            <text
-              key={lb.id}
-              x={lb.position.x}
-              y={lb.position.y}
-              textAnchor="middle"
-              fontFamily={map.style.fontFamily ?? "Noto Sans, sans-serif"}
-              fontSize={map.style.fontSize}
-              style={{ fill: map.style.labelColor ?? "#000000", pointerEvents: "none" }}
-            >
-              {displayName(lb.text, "Label", map.style.labelLanguage)}
-            </text>
-          ))}
+          {Object.values(map.labels).map((lb) => {
+            const labelText = displayName(lb.text, "", map.style.labelLanguage);
+            if (!labelText.trim()) return null;
+            return (
+              <text
+                key={lb.id}
+                x={lb.position.x}
+                y={lb.position.y}
+                textAnchor="middle"
+                fontFamily={map.style.fontFamily ?? "Noto Sans, sans-serif"}
+                fontSize={map.style.fontSize}
+                style={{ fill: map.style.labelColor ?? "#000000", pointerEvents: "none" }}
+              >
+                {labelText}
+              </text>
+            );
+          })}
 
           {/* Measure overlay */}
           {measureFrom && tool === "measure" && (
@@ -1408,6 +1484,7 @@ export function Canvas() {
           {/* Line Labels */}
           {Object.values(map.lines).map((line) => {
             if (hiddenLineIds[line.id]) return null;
+            if (!displayName(line.name, "", map.style.labelLanguage).trim()) return null;
             const seg = line.segments[0];
             if (!seg) return null;
             const a = map.stations[seg.from];

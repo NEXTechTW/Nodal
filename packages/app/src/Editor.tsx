@@ -8,7 +8,8 @@ import { Canvas } from "./components/Canvas.js";
 import { LinesPanel, PropertiesPanel } from "./components/Panels.js";
 import { StatusBar } from "./components/StatusBar.js";
 import { KeyboardShortcuts } from "./components/KeyboardShortcuts.js";
-import { useEditor } from "./store/useEditor.js";
+import { useEditor, type Theme } from "./store/useEditor.js";
+import type { UiLang } from "./i18n.js";
 
 export function Editor() {
   const error = useEditor((s) => s.error);
@@ -17,12 +18,27 @@ export function Editor() {
   const clearToast = useEditor((s) => s.clearToast);
   const undo = useEditor((s) => s.undo);
   const theme = useEditor((s) => s.theme);
+  const setTheme = useEditor((s) => s.setTheme);
+  const setUiLang = useEditor((s) => s.setUiLang);
   const startupOpen = useEditor((s) => s.startupOpen);
   const setStartupOpen = useEditor((s) => s.setStartupOpen);
 
   useEffect(() => {
     document.documentElement.dataset["theme"] = theme;
   }, [theme]);
+
+  // Keep theme and language synced when modified from the external Addons window.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "nodal:theme" && e.newValue) {
+        setTheme(e.newValue as Theme);
+      } else if (e.key === "nodal:uillang" && e.newValue) {
+        setUiLang(e.newValue as UiLang);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [setTheme, setUiLang]);
 
   // Apply the saved UI theme from the online addon on first paint.
   useEffect(() => {

@@ -92,6 +92,7 @@
   "TabAlign": "정렬",
   "TransitLines": "노선",
   "NoLinesYet": "노선이 없습니다. 아래에서 추가하세요.",
+  "NoStationsOnLine": "연결된 역이 없습니다",
   "NewLineName": "노선 이름",
   "AddLine": "추가",
   "QuickSwatches": "노선 색상",

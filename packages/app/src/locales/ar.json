@@ -92,6 +92,7 @@
   "TabAlign": "المحاذاة",
   "TransitLines": "الخطوط",
   "NoLinesYet": "لا توجد خطوط بعد. أضف خطاً أدناه.",
+  "NoStationsOnLine": "لا توجد محطات متصلة بعد",
   "NewLineName": "اسم الخط",
   "AddLine": "إضافة",
   "QuickSwatches": "ألوان الخطوط",

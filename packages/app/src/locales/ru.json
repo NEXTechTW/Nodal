@@ -92,6 +92,7 @@
   "TabAlign": "Выровнять",
   "TransitLines": "Линии",
   "NoLinesYet": "Линий пока нет. Добавьте её ниже.",
+  "NoStationsOnLine": "Станции ещё не подключены",
   "NewLineName": "Название линии",
   "AddLine": "Добавить",
   "QuickSwatches": "Цвета линий",

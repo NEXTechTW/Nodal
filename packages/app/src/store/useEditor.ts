@@ -120,6 +120,9 @@ function getStoredBool(key: string, def: boolean): boolean {
   return def;
 }
 
+const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const isValidHexColor = (c: string): boolean => HEX_COLOR_RE.test(c);
+
 function withStationSymbol(station: import("@nodal/core").Station, symbolId: string | undefined) {
   const next = { ...station };
   if (symbolId) next.symbolId = symbolId;
@@ -135,7 +138,6 @@ interface EditorState {
   selectedLineId: string | null;
   viewport: Viewport;
   activeLineId: string | null;
-  cornerRadius: number;
   theme: Theme;
   uiLang: import("../i18n.js").UiLang;
   toast: string | null;
@@ -276,7 +278,6 @@ export const useEditor = create<EditorState>((set, get) => {
     selectedLineId: null,
     viewport: { x: 0, y: 0, k: 1 },
     activeLineId: null,
-    cornerRadius: 18,
     theme: initialTheme(),
     uiLang: (() => {
       try {
@@ -388,7 +389,12 @@ export const useEditor = create<EditorState>((set, get) => {
       try { localStorage.setItem("nodal:uillang", l); } catch { /* ignore */ }
       set({ uiLang: l });
     },
-    setCornerRadius: (n) => set({ cornerRadius: n }),
+    // Corner radius is part of map.style (like background/grid), so the
+    // canvas, exports, and saved files all use the same value.
+    setCornerRadius: (n) => {
+      if (!Number.isFinite(n)) return;
+      patchStyle("Change corner radius", { cornerRadius: Math.min(45, Math.max(0, n)) });
+    },
     selectStation: (id) => set({ selectedStationId: id, selectedLineId: null }),
     selectLine: (id) => set({ selectedLineId: id, selectedStationId: null }),
     setActiveLine: (id) => set({ activeLineId: id }),
@@ -475,13 +481,17 @@ export const useEditor = create<EditorState>((set, get) => {
         copiedStationAttrs.symbolId && map.stationSymbols?.[copiedStationAttrs.symbolId]
           ? copiedStationAttrs.symbolId
           : undefined;
-      const pasted = {
+      const pasted: import("@nodal/core").Station = {
         ...withStationSymbol(s, symbolId),
         kind: copiedStationAttrs.kind,
         labelAnchor: copiedStationAttrs.labelAnchor,
-        ...(copiedStationAttrs.rotation !== undefined ? { rotation: copiedStationAttrs.rotation } : {}),
-        ...(copiedStationAttrs.labelOffset ? { labelOffset: structuredClone(copiedStationAttrs.labelOffset) } : {}),
       };
+      // Paste replicates the source exactly: fields the source does not have
+      // are cleared on the target (same as symbolId above).
+      if (copiedStationAttrs.rotation !== undefined) pasted.rotation = copiedStationAttrs.rotation;
+      else delete pasted.rotation;
+      if (copiedStationAttrs.labelOffset) pasted.labelOffset = structuredClone(copiedStationAttrs.labelOffset);
+      else delete pasted.labelOffset;
       const cmd: import("@nodal/core").Command = {
         name: "SetStationKind",
         label: "Paste station style",
@@ -556,7 +566,7 @@ export const useEditor = create<EditorState>((set, get) => {
       };
       const cmd = addStationCommand(id, station);
       const map = get().stack.dispatch(cmd);
-      set({ map, selectedStationId: id, lastActionLabel: cmd.label });
+      set({ map, selectedStationId: id, selectedLineId: null, lastActionLabel: cmd.label });
       return id;
     },
 
@@ -576,7 +586,7 @@ export const useEditor = create<EditorState>((set, get) => {
       };
       const cmd = addStationCommand(newId, clone);
       const map = get().stack.dispatch(cmd);
-      set({ map, selectedStationId: newId, lastActionLabel: "Duplicate station", toast: "Station duplicated" });
+      set({ map, selectedStationId: newId, selectedLineId: null, lastActionLabel: "Duplicate station", toast: "Station duplicated" });
       return newId;
     },
 
@@ -592,11 +602,18 @@ export const useEditor = create<EditorState>((set, get) => {
       if (!selectedStationId) return;
       const station = map.stations[selectedStationId];
       if (!station) return;
-      // Capture touched segments so undo restores the station AND its connections.
-      const removedByLine: { lineId: string; segments: MetroMap["lines"][string]["segments"] }[] = [];
+      // Capture touched segments with their original indices so undo
+      // restores the station AND its connections in the original order.
+      const removedByLine: {
+        lineId: string;
+        removed: { index: number; segment: MetroMap["lines"][string]["segments"][number] }[];
+      }[] = [];
       for (const [lineId, line] of Object.entries(map.lines)) {
-        const mine = line.segments.filter((s) => s.from === selectedStationId || s.to === selectedStationId);
-        if (mine.length > 0) removedByLine.push({ lineId, segments: structuredClone(mine) });
+        const removed = line.segments
+          .map((segment, index) => ({ segment, index }))
+          .filter(({ segment }) => segment.from === selectedStationId || segment.to === selectedStationId)
+          .map(({ segment, index }) => ({ index, segment: structuredClone(segment) }));
+        if (removed.length > 0) removedByLine.push({ lineId, removed });
       }
       const id = selectedStationId;
       const stationSnapshot = structuredClone(station);
@@ -617,9 +634,15 @@ export const useEditor = create<EditorState>((set, get) => {
         revert: (m: MetroMap) => {
           const stations = { ...m.stations, [id]: structuredClone(stationSnapshot) };
           const lines: MetroMap["lines"] = { ...m.lines };
-          for (const { lineId, segments } of removedByLine) {
+          for (const { lineId, removed } of removedByLine) {
             const line = lines[lineId];
-            if (line) lines[lineId] = { ...line, segments: [...line.segments, ...structuredClone(segments)] };
+            if (!line) continue;
+            const segments = [...line.segments];
+            // Reinsert at original indices (ascending) to restore exact order.
+            for (const { index, segment } of [...removed].sort((a, b) => a.index - b.index)) {
+              segments.splice(Math.min(index, segments.length), 0, structuredClone(segment));
+            }
+            lines[lineId] = { ...line, segments };
           }
           return { ...m, stations, lines };
         },
@@ -629,16 +652,17 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     renameStation: (id, name, lang = "en") => {
       const s = get().map.stations[id];
-      if (!s) return;
+      if (!s || s.name[lang] === name) return;
       const from = { ...s.name };
       const to = { ...s.name, [lang]: name };
-      const cmd = renameStationCommand(id, from, to);
+      const cmd = renameStationCommand(id, from, to, lang);
       const map = get().stack.dispatch(cmd);
       set({ map, lastActionLabel: cmd.label });
     },
     setStationKind: (id, kind) => {
       const s = get().map.stations[id];
-      if (!s) return;
+      // Clicking the current kind is a no-op; it must not clear a custom mark.
+      if (!s || s.kind === kind) return;
       const from = s.kind;
       const cmd = {
         name: "SetStationKind" as const,
@@ -652,7 +676,8 @@ export const useEditor = create<EditorState>((set, get) => {
     setStationSymbol: (id, symbolId) => {
       const state = get();
       const station = state.map.stations[id];
-      if (!station || (symbolId && !state.map.stationSymbols?.[symbolId])) return;
+      if (!station || station.symbolId === symbolId) return;
+      if (symbolId && !state.map.stationSymbols?.[symbolId]) return;
       const cmd = {
         name: "SetStationKind" as const,
         label: "Apply station mark",
@@ -712,29 +737,31 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     setLineColor: (lineId, color) => {
       const l = get().map.lines[lineId];
-      if (!l) return;
+      if (!l || !isValidHexColor(color) || l.color === color) return;
       const cmd = setLineColorCommand(lineId, l.color, color);
       const map = get().stack.dispatch(cmd);
       set({ map, lastActionLabel: cmd.label });
     },
     renameLine: (id, name, lang = "en") => {
       const l = get().map.lines[id];
-      if (!l) return;
+      if (!l || l.name[lang] === name) return;
       const cmd = renameLineCommand(id, { ...l.name }, { ...l.name, [lang]: name });
       const map = get().stack.dispatch(cmd);
       set({ map, lastActionLabel: cmd.label });
     },
     setLineStyle: (id, style) => {
       const l = get().map.lines[id];
-      if (!l) return;
+      if (!l || l.style === style) return;
       const cmd = setLineStyleCommand(id, l.style, style);
       const map = get().stack.dispatch(cmd);
       set({ map, lastActionLabel: cmd.label });
     },
     setLineWidth: (id, width) => {
       const l = get().map.lines[id];
-      if (!l || (l.width ?? 10) === width) return;
-      dispatch(setLineWidthCommand(id, l.width ?? 10, width));
+      if (!l || !Number.isFinite(width)) return;
+      const to = Math.min(40, Math.max(1, width));
+      if ((l.width ?? 10) === to) return;
+      dispatch(setLineWidthCommand(id, l.width ?? 10, to));
     },
     deleteLine: (id) => {
       const l = get().map.lines[id];
@@ -743,7 +770,9 @@ export const useEditor = create<EditorState>((set, get) => {
       const map = get().stack.dispatch(cmd);
       const nextActive = get().activeLineId === id ? null : get().activeLineId;
       const nextSel = get().selectedLineId === id ? null : get().selectedLineId;
-      set({ map, activeLineId: nextActive, selectedLineId: nextSel, lastActionLabel: cmd.label, toast: "Line deleted" });
+      const hiddenLineIds = { ...get().hiddenLineIds };
+      delete hiddenLineIds[id];
+      set({ map, activeLineId: nextActive, selectedLineId: nextSel, hiddenLineIds, lastActionLabel: cmd.label, toast: "Line deleted" });
     },
     duplicateLine: (id) => {
       const src = get().map.lines[id];
@@ -758,57 +787,78 @@ export const useEditor = create<EditorState>((set, get) => {
       return newId;
     },
     setMapBackground: (color) => {
-      if (get().map.style.background === color) return;
+      if (!isValidHexColor(color) || get().map.style.background === color) return;
       patchStyle("Change background", { background: color });
     },
     setStationPosition: (id, pos) => {
       const s = get().map.stations[id];
-      if (!s) return;
+      if (!s || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return;
+      if (s.position.x === pos.x && s.position.y === pos.y) return;
       const cmd = moveStationCommand(id, s.position, pos);
       const map = get().stack.dispatch(cmd);
       set({ map, lastActionLabel: cmd.label });
     },
     setStationRotation: (id, deg) => {
       const s = get().map.stations[id];
-      if (!s) return;
+      if (!s || !Number.isFinite(deg)) return;
       const to = ((deg % 360) + 360) % 360;
       if ((s.rotation ?? 0) === to) return;
       dispatch(setStationRotationCommand(id, s.rotation, to));
     },
     setStationLabelOffset: (id, offset) => {
       const s = get().map.stations[id];
-      if (!s) return;
+      if (!s || !Number.isFinite(offset.x) || !Number.isFinite(offset.y)) return;
       const cur = s.labelOffset;
       if (cur && cur.x === offset.x && cur.y === offset.y) return;
       dispatch(
         setStationLabelOffsetCommand(id, cur ? { ...cur } : undefined, { ...offset }),
       );
     },
-    setFontSize: (n) => patchStyle("Change label size", { fontSize: Math.min(32, Math.max(8, n)) }),
+    setFontSize: (n) => {
+      if (Number.isFinite(n)) patchStyle("Change label size", { fontSize: Math.min(32, Math.max(8, n)) });
+    },
     setFontFamily: (f) => patchStyle("Change font", { fontFamily: f }),
-    setLabelColor: (c) => patchStyle("Change text color", { labelColor: c }),
+    setLabelColor: (c) => {
+      if (isValidHexColor(c)) patchStyle("Change text color", { labelColor: c });
+    },
     setFontWeight: (w) => patchStyle("Change text weight", { fontWeight: w }),
     setFontStyle: (v) => patchStyle("Change text style", { fontStyle: v }),
     setTextTransform: (t) => patchStyle("Change text case", { textTransform: t }),
-    setLetterSpacing: (n) =>
-      patchStyle("Change letter spacing", { letterSpacing: Math.min(8, Math.max(-2, n)) }),
-    setStationRadius: (n) =>
-      patchStyle("Change station size", { stationRadius: Math.min(16, Math.max(3, n)) }),
-    setGridStep: (n) => patchStyle("Change grid", { gridStep: Math.min(120, Math.max(10, n)) }),
+    setLetterSpacing: (n) => {
+      if (Number.isFinite(n)) patchStyle("Change letter spacing", { letterSpacing: Math.min(8, Math.max(-2, n)) });
+    },
+    setStationRadius: (n) => {
+      if (Number.isFinite(n)) patchStyle("Change station size", { stationRadius: Math.min(16, Math.max(3, n)) });
+    },
+    setGridStep: (n) => {
+      if (Number.isFinite(n)) patchStyle("Change grid", { gridStep: Math.min(120, Math.max(10, n)) });
+    },
     connectStations: (lineId, from, to) => {
       if (from === to) return;
-      const cmd = addSegmentCommand(lineId, from, to);
-      const before = JSON.stringify(get().map.lines[lineId]);
-      const map = get().stack.dispatch(cmd);
-      if (JSON.stringify(map.lines[lineId]) === before) {
+      const line = get().map.lines[lineId];
+      if (!line) {
+        // Dangling active line (e.g. after undoing its creation): refuse
+        // instead of recording a phantom command against a missing line.
+        set({ toast: "Add or select a line first.", activeLineId: null });
+        return;
+      }
+      // Check duplicates before dispatching: a no-op AddSegment pushed onto
+      // the stack would make the next Undo delete the real segment.
+      const dup = line.segments.some(
+        (s) => (s.from === from && s.to === to) || (s.from === to && s.to === from),
+      );
+      if (dup) {
         set({ toast: "These stations are already connected on this line", activeLineId: lineId });
         return;
       }
+      const cmd = addSegmentCommand(lineId, from, to);
+      const map = get().stack.dispatch(cmd);
       // Keep the current selection: connecting stations must not swap the
       // inspector to the line and discard the station settings being edited.
       set({ map, lastActionLabel: cmd.label, activeLineId: lineId });
     },
     renameMap: (title) => {
+      if (get().map.meta.title === title) return;
       const cmd = setTitleCommand(get().map.meta.title, title);
       const map = get().stack.dispatch(cmd);
       set({ map, lastActionLabel: cmd.label });
@@ -816,12 +866,26 @@ export const useEditor = create<EditorState>((set, get) => {
     undo: () => {
       if (!get().stack.canUndo) return;
       const map = get().stack.undo();
-      set({ map, lastActionLabel: "Undo" });
+      const s = get();
+      set({
+        map,
+        lastActionLabel: "Undo",
+        selectedStationId: s.selectedStationId && map.stations[s.selectedStationId] ? s.selectedStationId : null,
+        selectedLineId: s.selectedLineId && map.lines[s.selectedLineId] ? s.selectedLineId : null,
+        activeLineId: s.activeLineId && map.lines[s.activeLineId] ? s.activeLineId : null,
+      });
     },
     redo: () => {
       if (!get().stack.canRedo) return;
       const map = get().stack.redo();
-      set({ map, lastActionLabel: "Redo" });
+      const s = get();
+      set({
+        map,
+        lastActionLabel: "Redo",
+        selectedStationId: s.selectedStationId && map.stations[s.selectedStationId] ? s.selectedStationId : null,
+        selectedLineId: s.selectedLineId && map.lines[s.selectedLineId] ? s.selectedLineId : null,
+        activeLineId: s.activeLineId && map.lines[s.activeLineId] ? s.activeLineId : null,
+      });
     },
     loadMap: (map) => {
       get().stack.reset(map);
@@ -830,6 +894,7 @@ export const useEditor = create<EditorState>((set, get) => {
         selectedStationId: null,
         selectedLineId: null,
         activeLineId: null,
+        hiddenLineIds: {},
         viewport: { x: 0, y: 0, k: 1 },
         error: null,
         toast: "Map loaded",
@@ -843,6 +908,7 @@ export const useEditor = create<EditorState>((set, get) => {
         selectedStationId: null,
         selectedLineId: null,
         activeLineId: null,
+        hiddenLineIds: {},
         viewport: { x: 0, y: 0, k: 1 },
         error: null,
         toast: "New map created",

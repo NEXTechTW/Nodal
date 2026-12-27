@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyMap } from "./types.js";
-import { avoidLabelOverlaps, chainPoints, computeParallelOffsets, labelBox, offsetPolyline, routedPoints, trackKey } from "./layout.js";
+import { avoidLabelOverlaps, chainPoints, computeParallelOffsets, labelBox, offsetPolyline, routedPoints, stationLabelLines, trackKey } from "./layout.js";
 
 function twoStations() {
   const m = emptyMap("T");
@@ -90,6 +90,47 @@ describe("straight segment routing", () => {
       { x: 2800, y: 2900 },
       { x: 2700, y: 3100 },
     ]);
+  });
+});
+
+describe("parallel offsets with reversed segment direction", () => {
+  it("separates tracks even when the shared segment is authored backwards", () => {
+    const m = emptyMap("T");
+    m.stations["a"] = { id: "a", name: { en: "A" }, position: { x: 0, y: 100 }, kind: "normal", labelAnchor: "N" };
+    m.stations["b"] = { id: "b", name: { en: "B" }, position: { x: 200, y: 100 }, kind: "normal", labelAnchor: "N" };
+    m.lines["l1"] = { id: "l1", name: { en: "L1" }, color: "#000000", style: "solid", segments: [{ from: "a", to: "b" }] };
+    m.lines["l2"] = { id: "l2", name: { en: "L2" }, color: "#111111", style: "solid", segments: [{ from: "b", to: "a" }] };
+    const offsets = computeParallelOffsets(m, 10).bySegment;
+    const y1 = chainPoints(m, ["a", "b"], "l1", offsets).map((p) => p.y);
+    const y2 = chainPoints(m, ["b", "a"], "l2", offsets).map((p) => p.y);
+    // The two tracks must be 10 units apart, not stacked on the same y.
+    expect(Math.abs(y1[0]! - y2[0]!)).toBe(10);
+  });
+});
+
+describe("chainPoints with dangling references", () => {
+  it("still draws a valid segment after a missing middle station", () => {
+    const m = emptyMap("T");
+    m.stations["a"] = { id: "a", name: { en: "A" }, position: { x: 0, y: 0 }, kind: "normal", labelAnchor: "N" };
+    m.stations["c"] = { id: "c", name: { en: "C" }, position: { x: 100, y: 0 }, kind: "normal", labelAnchor: "N" };
+    m.stations["d"] = { id: "d", name: { en: "D" }, position: { x: 200, y: 0 }, kind: "normal", labelAnchor: "N" };
+    m.lines["l1"] = {
+      id: "l1", name: { en: "L1" }, color: "#000000", style: "solid",
+      segments: [{ from: "a", to: "ghost" }, { from: "ghost", to: "c" }, { from: "c", to: "d" }],
+    };
+    expect(chainPoints(m, ["a", "ghost", "c", "d"], "l1")).toEqual([
+      { x: 100, y: 0 },
+      { x: 200, y: 0 },
+    ]);
+  });
+});
+
+describe("station labels", () => {
+  it("returns no labels for an unnamed station", () => {
+    const m = emptyMap("T");
+    const st = { id: "a", name: { en: "" }, position: { x: 0, y: 0 }, kind: "normal" as const, labelAnchor: "N" as const };
+    m.stations["a"] = st;
+    expect(stationLabelLines(st, m)).toEqual([]);
   });
 });
 

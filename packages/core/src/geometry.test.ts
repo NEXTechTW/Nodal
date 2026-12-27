@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorOffset, offsetSegment, roundedPolyline, snap45, svgPath } from "./geometry.js";
+import { anchorOffset, offsetSegment, roundedPolyline, roundedSvgPath, snap45, svgPath } from "./geometry.js";
 
 describe("snap45", () => {
   it("snaps to nearest 45°", () => {
@@ -54,5 +54,20 @@ describe("offsetSegment + anchor", () => {
 describe("svgPath", () => {
   it("builds M/L path", () => {
     expect(svgPath([{ x: 0, y: 0 }, { x: 10, y: 0 }])).toBe("M0.00 0.00 L10.00 0.00");
+  });
+});
+
+describe("roundedSvgPath", () => {
+  it("uses native quadratic curves for waypoint bends", () => {
+    const pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+    const d = roundedSvgPath(pts, 20);
+    expect(d).toContain("Q100.00 0.00");
+    expect(d).toContain("M0.00 0.00");
+    expect(d).toContain("L100.00 100.00");
+  });
+  it("keeps station vertices exact when skipped", () => {
+    const pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+    const d = roundedSvgPath(pts, 20, new Set([0, 1, 2]));
+    expect(d).toBe("M0.00 0.00 L100.00 0.00 L100.00 100.00");
   });
 });

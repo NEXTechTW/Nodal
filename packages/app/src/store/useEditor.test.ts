@@ -88,4 +88,107 @@ describe("label settings are not reset by later edits", () => {
     expect(useEditor.getState().selectedStationId).toBe("a");
     expect(useEditor.getState().activeLineId).toBe("l1");
   });
+
+  it("connecting the same pair twice adds no phantom undo entry", () => {
+    const s = useEditor.getState();
+    s.connectStations("l1", "a", "b");
+    const historyLen = useEditor.getState().stack.history().length;
+    s.connectStations("l1", "b", "a"); // reversed duplicate
+    expect(useEditor.getState().stack.history().length).toBe(historyLen);
+    s.undo();
+    expect(useEditor.getState().map.lines["l1"]!.segments).toHaveLength(0);
+  });
+
+  it("undoing AddLine clears the dangling line selection", () => {
+    const s = useEditor.getState();
+    const id = s.addLine("New");
+    expect(useEditor.getState().selectedLineId).toBe(id);
+    s.undo();
+    expect(useEditor.getState().selectedLineId).toBeNull();
+    expect(useEditor.getState().activeLineId).toBeNull();
+  });
+
+  it("adding a station clears any line selection", () => {
+    const s = useEditor.getState();
+    s.selectLine("l1");
+    const id = s.addStation({ x: 50, y: 50 });
+    expect(useEditor.getState().selectedStationId).toBe(id);
+    expect(useEditor.getState().selectedLineId).toBeNull();
+  });
+
+  it("paste style clears rotation and label offset when the source has none", () => {
+    const s = useEditor.getState();
+    s.setStationRotation("b", 90);
+    s.setStationLabelOffset("b", { x: 7, y: 7 });
+    s.copyStationAttrs("a"); // plain station: no rotation, no offset
+    s.pasteStationAttrs("b");
+    const st = useEditor.getState().map.stations["b"]!;
+    expect(st.rotation).toBeUndefined();
+    expect(st.labelOffset).toBeUndefined();
+  });
+
+  it("clicking the current station kind does not clear a custom mark", () => {
+    const map = fixture();
+    map.stations["a"]!.symbolId = "sym1";
+    map.stationSymbols = { sym1: { id: "sym1", name: "S", layers: [] } };
+    useEditor.getState().loadMap(map);
+    const s = useEditor.getState();
+    s.setStationKind("a", "normal");
+    expect(useEditor.getState().map.stations["a"]!.symbolId).toBe("sym1");
+  });
+
+  it("corner radius writes into the map style and is undoable", () => {
+    const s = useEditor.getState();
+    s.setCornerRadius(4);
+    expect(useEditor.getState().map.style.cornerRadius).toBe(4);
+    s.connectStations("l1", "a", "b");
+    expect(useEditor.getState().map.style.cornerRadius).toBe(4);
+    s.undo(); // undo connect
+    s.undo(); // undo corner radius
+    expect(useEditor.getState().map.style.cornerRadius).toBe(36);
+  });
+
+  it("invalid hex colors are rejected by the setters", () => {
+    const s = useEditor.getState();
+    s.setLineColor("l1", "red");
+    expect(useEditor.getState().map.lines["l1"]!.color).toBe("#000000");
+    s.setMapBackground("#12");
+    expect(useEditor.getState().map.style.background).not.toBe("#12");
+  });
+
+  it("applying a template is one undoable step", () => {
+    const s = useEditor.getState();
+    s.applyTemplate({ name: "T", style: { fontSize: 20 } });
+    expect(useEditor.getState().map.style.fontSize).toBe(20);
+    s.undo();
+    expect(useEditor.getState().map.style.fontSize).toBe(14);
+  });
+
+  it("undoing a station deletion restores segment order", () => {
+    const map = fixture();
+    map.stations["c"] = { id: "c", name: { en: "C" }, position: { x: 400, y: 0 }, kind: "normal", labelAnchor: "N" };
+    map.lines["l1"]!.segments = [
+      { from: "a", to: "b" },
+      { from: "b", to: "c" },
+    ];
+    useEditor.getState().loadMap(map);
+    const s = useEditor.getState();
+    s.selectStation("b");
+    s.deleteSelectedStation();
+    expect(useEditor.getState().map.lines["l1"]!.segments).toEqual([]);
+    s.undo();
+    expect(useEditor.getState().map.lines["l1"]!.segments).toEqual([
+      { from: "a", to: "b" },
+      { from: "b", to: "c" },
+    ]);
+  });
+
+  it("deleting a hidden line does not leave it hidden after undo", () => {
+    const s = useEditor.getState();
+    s.toggleLineVisibility("l1");
+    expect(useEditor.getState().hiddenLineIds["l1"]).toBe(true);
+    s.deleteLine("l1");
+    s.undo();
+    expect(useEditor.getState().hiddenLineIds["l1"]).toBeFalsy();
+  });
 });

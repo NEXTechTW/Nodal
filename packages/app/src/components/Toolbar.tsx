@@ -3,7 +3,7 @@ import { parseMapFile } from "@nodal/core";
 import { downloadPNG, downloadSVG, printPDF, toSVGString } from "@nodal/renderer";
 import { t } from "../i18n.js";
 import { isDarkTheme, useEditor } from "../store/useEditor.js";
-import { AddonManager } from "./AddonManager.js";
+import { AddonManager, openAddonManager } from "./AddonManager.js";
 import { ThemePicker, isThemeAddonEnabled } from "./ThemePicker.js";
 import {
   AddStationIcon,
@@ -51,9 +51,13 @@ export function Toolbar() {
 
   useEffect(() => {
     setThemeAddonOn(isThemeAddonEnabled());
-    const onStorage = () => setThemeAddonOn(isThemeAddonEnabled());
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    const onChange = () => setThemeAddonOn(isThemeAddonEnabled());
+    window.addEventListener("storage", onChange);
+    window.addEventListener("nodal:addons-changed", onChange);
+    return () => {
+      window.removeEventListener("storage", onChange);
+      window.removeEventListener("nodal:addons-changed", onChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -90,9 +94,11 @@ export function Toolbar() {
     setToast(tr("MapSavedAsJSON"));
   };
 
+  const exportOpts = () => ({ bilingualLabels: useEditor.getState().bilingualLabels });
+
   const exportSVG = () => {
     try {
-      downloadSVG(toSVGString(map, { showGrid: false }), `${map.meta.title || "map"}.svg`);
+      downloadSVG(toSVGString(map, { showGrid: false, ...exportOpts() }), `${map.meta.title || "map"}.svg`);
       setToast(tr("SVGExported"));
     } catch {
       setError("Unable to export SVG. Try exporting again.");
@@ -101,7 +107,7 @@ export function Toolbar() {
 
   const exportPNG = async () => {
     try {
-      await downloadPNG(map, map.meta.title || "map");
+      await downloadPNG(map, map.meta.title || "map", exportOpts());
       setToast(tr("PNGExported"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to export PNG.");
@@ -110,7 +116,7 @@ export function Toolbar() {
 
   const exportPDF = () => {
     try {
-      printPDF(map);
+      printPDF(map, exportOpts());
       setToast(tr("PDFExported"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to open PDF view.");
@@ -293,7 +299,7 @@ export function Toolbar() {
         className="btn btn-tool icon-btn"
         aria-label={tr("AddonManager")}
         title={tr("AddonsModalTitle")}
-        onClick={() => setAddonManagerOpen(true)}
+        onClick={() => openAddonManager(() => setAddonManagerOpen(true))}
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M14 3h7v7" /><path d="M9 21H3v-6" /><path d="M21 3l-9 9" /><path d="M3 21l9-9" /></svg>
       </button>

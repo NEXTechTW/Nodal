@@ -92,6 +92,7 @@
   "TabAlign": "整列",
   "TransitLines": "路線",
   "NoLinesYet": "路線がありません。下で追加してください。",
+  "NoStationsOnLine": "接続されている駅はありません",
   "NewLineName": "路線名",
   "AddLine": "追加",
   "QuickSwatches": "路線色",

@@ -66,7 +66,7 @@ export interface Line {
   color: string; // hex, e.g. "#E00034"
   segments: Segment[];
   style: LineStyle;
-  /** Width in map units (map units = pixels at zoom 1). Default 8. */
+  /** Width in map units (map units = pixels at zoom 1). Default 10 when unset. */
   width?: number;
 }
 
@@ -106,7 +106,7 @@ export interface TransferLink {
   id: ID;
   from: ID;
   to: ID;
-  /** e.g. "?é??—å£?·å??«é™¢" ??drawn at the midpoint. */
+  /** e.g. "?ï¿½ï¿½??ï¿½å£?ï¿½ï¿½??ï¿½é™¢" ??drawn at the midpoint. */
   label?: Record<string, string>;
 }
 

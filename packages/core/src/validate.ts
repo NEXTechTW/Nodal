@@ -55,7 +55,7 @@ export function validateMap(value: unknown): ValidationIssue[] {
   if (typeof style.gridStep !== "number" || !(style.gridStep > 0)) {
     push("$.style.gridStep", "must be a number > 0");
   }
-  if (typeof style.cornerRadius !== "number" || style.cornerRadius < 0) {
+  if (typeof style.cornerRadius !== "number" || !Number.isFinite(style.cornerRadius) || style.cornerRadius < 0) {
     push("$.style.cornerRadius", "must be a number >= 0");
   }
   // snap45 is deprecated and ignored; validate only when present.
@@ -68,11 +68,19 @@ export function validateMap(value: unknown): ValidationIssue[] {
   if (typeof style.stationRadius !== "number" || !(style.stationRadius > 0)) push("$.style.stationRadius", "must be number > 0");
 
   const stations = isObj(value.stations) ? value.stations : {};
+  const finiteNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   for (const [id, raw] of Object.entries(stations)) {
     if (!isObj(raw)) { push(`$.stations.${id}`, "must be object"); continue; }
+    if (raw.id !== id) push(`$.stations.${id}.id`, "must match the station dictionary key");
     const pos = raw.position as { x?: unknown; y?: unknown } | undefined;
-    if (!pos || typeof pos.x !== "number" || typeof pos.y !== "number") {
-      push(`$.stations.${id}.position`, "position.x/y must be numbers");
+    if (!pos || !finiteNum(pos.x) || !finiteNum(pos.y)) {
+      push(`$.stations.${id}.position`, "position.x/y must be finite numbers");
+    }
+    if (raw.labelOffset !== undefined) {
+      const lo = raw.labelOffset as { x?: unknown; y?: unknown };
+      if (!isObj(raw.labelOffset) || !finiteNum(lo.x) || !finiteNum(lo.y)) {
+        push(`$.stations.${id}.labelOffset`, "labelOffset.x/y must be finite numbers");
+      }
     }
     if (typeof raw.kind !== "string" || !STATION_KINDS.has(raw.kind)) {
       push(`$.stations.${id}.kind`, "unknown station kind");
@@ -80,10 +88,13 @@ export function validateMap(value: unknown): ValidationIssue[] {
     if (typeof raw.labelAnchor !== "string" || !ANCHORS.has(raw.labelAnchor)) {
       push(`$.stations.${id}.labelAnchor`, "unknown anchor");
     }
-    if (raw.rotation !== undefined && typeof raw.rotation !== "number") {
-      push(`$.stations.${id}.rotation`, "rotation must be a number");
+    if (raw.rotation !== undefined && !finiteNum(raw.rotation)) {
+      push(`$.stations.${id}.rotation`, "rotation must be a finite number");
     }
     if (!isObj(raw.name)) push(`$.stations.${id}.name`, "name must be an object");
+    else if (Object.values(raw.name).some((v) => typeof v !== "string")) {
+      push(`$.stations.${id}.name`, "name values must be strings");
+    }
     if (raw.symbolId !== undefined && (typeof raw.symbolId !== "string" || !Object.hasOwn(symbols, raw.symbolId))) {
       push(`$.stations.${id}.symbolId`, "must reference an existing station symbol");
     }
@@ -92,11 +103,19 @@ export function validateMap(value: unknown): ValidationIssue[] {
   const lines = isObj(value.lines) ? value.lines : {};
   for (const [id, raw] of Object.entries(lines)) {
     if (!isObj(raw)) { push(`$.lines.${id}`, "must be object"); continue; }
+    if (raw.id !== id) push(`$.lines.${id}.id`, "must match the line dictionary key");
     if (typeof raw.color !== "string" || !HEX_RE.test(raw.color)) {
       push(`$.lines.${id}.color`, "must be hex color");
     }
     if (typeof raw.style !== "string" || !LINE_STYLES.has(raw.style)) {
       push(`$.lines.${id}.style`, "unknown line style");
+    }
+    if (raw.width !== undefined && (!finiteNum(raw.width) || raw.width <= 0)) {
+      push(`$.lines.${id}.width`, "width must be a number > 0");
+    }
+    if (!isObj(raw.name)) push(`$.lines.${id}.name`, "name must be an object");
+    else if (Object.values(raw.name).some((v) => typeof v !== "string")) {
+      push(`$.lines.${id}.name`, "name values must be strings");
     }
     const segs = raw.segments;
     if (!Array.isArray(segs)) { push(`$.lines.${id}.segments`, "must be array"); continue; }
@@ -108,6 +127,19 @@ export function validateMap(value: unknown): ValidationIssue[] {
       }
       if (!(s.from in stations)) push(`$.lines.${id}.segments[${i}].from`, `unknown station ${String(s.from)}`);
       if (!(s.to in stations)) push(`$.lines.${id}.segments[${i}].to`, `unknown station ${String(s.to)}`);
+      if (s.from === s.to) push(`$.lines.${id}.segments[${i}]`, "segment endpoints must differ");
+      if (s.waypoints !== undefined) {
+        if (!Array.isArray(s.waypoints)) {
+          push(`$.lines.${id}.segments[${i}].waypoints`, "waypoints must be an array");
+        } else {
+          s.waypoints.forEach((w, wi) => {
+            const wp = w as { x?: unknown; y?: unknown } | null;
+            if (!wp || !finiteNum(wp.x) || !finiteNum(wp.y)) {
+              push(`$.lines.${id}.segments[${i}].waypoints[${wi}]`, "waypoint x/y must be finite numbers");
+            }
+          });
+        }
+      }
     }
   }
 
@@ -138,9 +170,19 @@ export function parseMapFile(text: string): MetroMap {
   } catch {
     throw new Error("Unable to load map file. It is not valid JSON. Choose a .json file exported from Nodal or AARC and try again.");
   }
-  // AARC: convert through the importer.
+  // AARC: convert through the importer, then hold the result to the same
+  // validation as a native file so a bad import fails with a clear message.
   if (typeof parsed === "object" && parsed !== null && "lines" in parsed && !("schemaVersion" in parsed)) {
-    if (isAarc(parsed)) return aarcToMetroMap(parsed);
+    if (isAarc(parsed)) {
+      const map = aarcToMetroMap(parsed);
+      const issues = validateMap(map);
+      if (issues.length > 0) {
+        throw new Error(
+          `Unable to load AARC file. ${issues[0]!.path}: ${issues[0]!.message}. Fix the file or start from the example map.`,
+        );
+      }
+      return map;
+    }
   }
   const { map } = migrateMap(parsed);
   const issues = validateMap(map);

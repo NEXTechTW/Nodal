@@ -92,6 +92,7 @@
   "TabAlign": "对齐工具",
   "TransitLines": "线路",
   "NoLinesYet": "还没有线路，请在下方添加。",
+  "NoStationsOnLine": "暂无连接的车站",
   "NewLineName": "线路名称",
   "AddLine": "添加",
   "QuickSwatches": "线路颜色",

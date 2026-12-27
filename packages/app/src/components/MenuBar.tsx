@@ -5,6 +5,7 @@ import { t } from "../i18n.js";
 import { UI_THEMES, useEditor } from "../store/useEditor.js";
 import { exampleMap } from "../example.js";
 import { LogoImage } from "./LogoImage.js";
+import { openAddonManager } from "./AddonManager.js";
 
 type Item =
   | { label: string; action: () => void; disabled?: boolean; shortcut?: string }
@@ -72,20 +73,22 @@ export function MenuBar() {
     setToast(L("MapSavedAsJSON"));
   };
 
+  const exportOpts = () => ({ bilingualLabels: useEditor.getState().bilingualLabels });
+
   const exportSVG = () => {
-    downloadSVG(toSVGString(map), `${map.meta.title || "map"}.svg`);
+    downloadSVG(toSVGString(map, exportOpts()), `${map.meta.title || "map"}.svg`);
     setToast(L("SVGExported"));
   };
 
   const exportPNG = () => {
-    downloadPNG(map, map.meta.title || "map")
+    downloadPNG(map, map.meta.title || "map", exportOpts())
       .then(() => setToast(L("PNGExported")))
       .catch((e) => setError(e instanceof Error ? e.message : "PNG export failed"));
   };
 
   const exportPDF = () => {
     try {
-      printPDF(map);
+      printPDF(map, exportOpts());
       setToast(L("PDFExported"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "PDF export failed");
@@ -190,7 +193,7 @@ export function MenuBar() {
         { divider: true },
         {
           label: L("AddonManager"),
-          action: () => useEditor.getState().setAddonManagerOpen(true),
+          action: () => openAddonManager(() => useEditor.getState().setAddonManagerOpen(true)),
         },
         {
           label: L("ResetStartup"),

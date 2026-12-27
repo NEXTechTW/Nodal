@@ -92,6 +92,7 @@
   "TabAlign": "Align",
   "TransitLines": "Lines",
   "NoLinesYet": "No lines yet. Add one below.",
+  "NoStationsOnLine": "No stations connected yet",
   "NewLineName": "Line name",
   "AddLine": "Add",
   "QuickSwatches": "Line colors",
