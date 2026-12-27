@@ -63,8 +63,10 @@ function segmentAxis(a: Vec2, b: Vec2): AxisHint {
  * Route a single segment between `a` and `b` using clean octilinear (0°/45°/90°)
  * geometry matching schematic transit maps:
  * - Already-aligned segments (H / V / 45°) stay straight.
- * - Segments joining orthogonal runs use a crisp 90° L-bend.
- * - Otherwise use a symmetric 45° S-bend (V→45°→V or H→45°→H).
+ * - Segments connecting an orthogonal H↔V transition use a crisp 90° L-bend.
+ * - Otherwise use a single clean 45° dogleg:
+ *   - Tall (`|dy| > |dx|`): straight V then 45° diagonal (or 45° then V when arriving V).
+ *   - Wide (`|dx| > |dy|`): 45° diagonal then straight H (keeps stations on flat runs).
  */
 export function octilinearRoute(
   a: Vec2,
@@ -83,27 +85,28 @@ export function octilinearRoute(
   const sx = dx > 0 ? 1 : -1;
   const sy = dy > 0 ? 1 : -1;
 
-  // Prefer crisp 90° L-bends when continuing an orthogonal axis.
-  if (prevDir === "H" && nextDir !== "H") {
+  // Use a crisp 90° L-bend only when truly transitioning between H and V.
+  if (prevDir === "H" && nextDir === "V") {
     return [a, { x: b.x, y: a.y }, b];
   }
-  if (prevDir === "V" && nextDir !== "V") {
-    return [a, { x: a.x, y: b.y }, b];
-  }
-  if (nextDir === "V" && prevDir !== "V") {
-    return [a, { x: b.x, y: a.y }, b];
-  }
-  if (nextDir === "H" && prevDir !== "H") {
+  if (prevDir === "V" && nextDir === "H") {
     return [a, { x: a.x, y: b.y }, b];
   }
 
-  // Symmetric octilinear S-bend: straight -> 45° -> straight.
+  // Tall segment: single 45° dogleg (V -> 45°, or 45° -> V if entering a vertical run).
   if (ady > adx) {
-    const stub = (ady - adx) / 2;
-    return [a, { x: a.x, y: a.y + sy * stub }, { x: b.x, y: b.y - sy * stub }, b];
+    if (nextDir === "V" && prevDir !== "V") {
+      return [a, { x: b.x, y: a.y + sy * adx }, b];
+    }
+    return [a, { x: a.x, y: b.y - sy * adx }, b];
   }
-  const stub = (adx - ady) / 2;
-  return [a, { x: a.x + sx * stub, y: a.y }, { x: b.x - sx * stub, y: b.y }, b];
+
+  // Wide segment: single 45° dogleg (45° -> H by default so station sits on horizontal run).
+  if (prevDir === "H" && nextDir === "H") {
+    const stub = (adx - ady) / 2;
+    return [a, { x: a.x + sx * stub, y: a.y }, { x: b.x - sx * stub, y: b.y }, b];
+  }
+  return [a, { x: a.x + sx * ady, y: b.y }, b];
 }
 
 export interface ChainPointsOptions {

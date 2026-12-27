@@ -175,12 +175,18 @@ describe("octilinearRoute", () => {
       { x: 120, y: 80 },
     ]);
   });
-  it("uses a symmetric 45° S-bend otherwise", () => {
+  it("uses a single 45° dogleg by default", () => {
+    // Tall (G06 -> G07 style): V then 45°
     expect(octilinearRoute({ x: 0, y: 0 }, { x: 100, y: 200 })).toEqual([
       { x: 0, y: 0 },
-      { x: 0, y: 50 },
-      { x: 100, y: 150 },
+      { x: 0, y: 100 },
       { x: 100, y: 200 },
+    ]);
+    // Wide (S18 -> S17 style): 45° then H
+    expect(octilinearRoute({ x: 0, y: 0 }, { x: 200, y: 100 }, "H")).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
     ]);
   });
   it("marks only real stations as skipped in chainPointsWithMeta", () => {
@@ -189,7 +195,7 @@ describe("octilinearRoute", () => {
     m.stations["b"] = { id: "b", name: { en: "B" }, position: { x: 100, y: 200 }, kind: "normal", labelAnchor: "N" };
     m.lines["l1"] = { id: "l1", name: { en: "L1" }, color: "#000", style: "solid", segments: [{ from: "a", to: "b" }] };
     const geo = chainPointsWithMeta(m, ["a", "b"], "l1", undefined, { octilinear: true });
-    expect(geo.points).toHaveLength(4);
-    expect([...geo.stationIndices]).toEqual([0, 3]);
+    expect(geo.points).toHaveLength(3);
+    expect([...geo.stationIndices]).toEqual([0, 2]);
   });
 });
