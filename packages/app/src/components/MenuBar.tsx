@@ -6,6 +6,7 @@ import { UI_THEMES, useEditor } from "../store/useEditor.js";
 import { exampleMap } from "../example.js";
 import { LogoImage } from "./LogoImage.js";
 import { openAddonManager } from "./AddonManager.js";
+import { isThemeAddonEnabled } from "./ThemePicker.js";
 
 type Item =
   | { label: string; action: () => void; disabled?: boolean; shortcut?: string }
@@ -46,6 +47,17 @@ export function MenuBar() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState<string | null>(null);
   const barRef = useRef<HTMLElement>(null);
+  const [themeAddonOn, setThemeAddonOn] = useState(() => isThemeAddonEnabled());
+
+  useEffect(() => {
+    const onChange = () => setThemeAddonOn(isThemeAddonEnabled());
+    window.addEventListener("storage", onChange);
+    window.addEventListener("nodal:addons-changed", onChange);
+    return () => {
+      window.removeEventListener("storage", onChange);
+      window.removeEventListener("nodal:addons-changed", onChange);
+    };
+  }, []);
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
@@ -186,7 +198,7 @@ export function MenuBar() {
           action: toggleTheme,
         },
         { divider: true },
-        ...UI_THEMES.map((t) => ({
+        ...(themeAddonOn ? UI_THEMES : UI_THEMES.filter((u) => u.id === "light" || u.id === "dark")).map((t) => ({
           label: `${t.name}${theme === t.id ? " ✓" : ""}`,
           action: () => setTheme(t.id),
         })),
