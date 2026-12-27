@@ -1,6 +1,8 @@
 <a id="readme-top"></a>
 
-<!-- PROJECT SHIELDS -->
+<!-- 專案徽章 -->
+<div align="center">
+
 [![Contributors][contributors-shield]][contributors-url]
 [![Forks][forks-shield]][forks-url]
 [![Stargazers][stars-shield]][stars-url]
@@ -8,272 +10,106 @@
 [![MIT License][license-shield]][license-url]
 [![Discord][discord-shield]][discord-url]
 
-<!-- PROJECT LOGO -->
+</div>
+
+<!-- 橫幅與標題 -->
 <br />
 <div align="center">
   <a href="https://github.com/NEXTechTW/Nodal">
-    <img src=".github/splash.png" alt="Nodal banner" width="100%" />
+    <img src=".github/splash.png" alt="Nodal 橫幅" width="100%" />
   </a>
 
-  <h3 align="center">Nodal</h3>
+  <h1 align="center">Nodal</h1>
 
   <p align="center">
-    An open-source schematic transit map editor for the browser and desktop.
+    <strong>免費、開源、打開就能畫的捷運與鐵路路線圖編輯器</strong>
     <br />
-    Click to place stations, drag to connect lines, and export crisp vector maps.
-    <br />
-    <a href="docs/TUTORIAL.md"><strong>Explore the docs »</strong></a>
+    不用學複雜的繪圖軟體——點一下放車站、拖拉連線，就能做出像真實捷運一樣專業的路線圖。
     <br />
     <br />
-    <a href="#usage">View Demo</a>
-    &middot;
-    <a href="https://github.com/NEXTechTW/Nodal/issues/new?labels=bug&template=bug_report.md">Report Bug</a>
-    &middot;
-    <a href="https://github.com/NEXTechTW/Nodal/issues/new?labels=enhancement&template=feature_request.md">Request Feature</a>
-    &middot;
-    <a href="#繁體中文">繁體中文</a>
+    <a href="#快速開始"><strong>🚀 立即開始 »</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="docs/TUTORIAL.md">📖 使用教學</a>
+    &nbsp;&middot;&nbsp;
+    <a href="https://github.com/NEXTechTW/Nodal/issues/new?labels=bug&template=bug_report.md">🐛 回報問題</a>
+    &nbsp;&middot;&nbsp;
+    <a href="https://github.com/NEXTechTW/Nodal/issues/new?labels=enhancement&template=feature_request.md">💡 功能許願</a>
+    &nbsp;&middot;&nbsp;
+    <a href="#english">🌐 English</a>
   </p>
 </div>
 
-<!-- TABLE OF CONTENTS -->
+<!-- 目錄 -->
 <details>
-  <summary>Table of Contents</summary>
+  <summary><strong>📑 目錄（點此展開）</strong></summary>
   <ol>
-    <li>
-      <a href="#about-the-project">About The Project</a>
-      <ul>
-        <li><a href="#key-features">Key Features</a></li>
-        <li><a href="#built-with">Built With</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#getting-started">Getting Started</a>
-      <ul>
-        <li><a href="#prerequisites">Prerequisites</a></li>
-        <li><a href="#installation">Installation</a></li>
-        <li><a href="#desktop-app-windows">Desktop App (Windows)</a></li>
-      </ul>
-    </li>
-    <li><a href="#usage">Usage</a></li>
-    <li><a href="#project-structure">Project Structure</a></li>
-    <li><a href="#roadmap">Roadmap</a></li>
-    <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#license">License</a></li>
-    <li><a href="#contact">Contact</a></li>
-    <li><a href="#acknowledgments">Acknowledgments</a></li>
-    <li><a href="#繁體中文">繁體中文</a></li>
+    <li><a href="#nodal-是什麼">Nodal 是什麼？</a></li>
+    <li><a href="#你能用它做到什麼">你能用它做到什麼？</a></li>
+    <li><a href="#快速開始">快速開始（一般使用者）</a></li>
+    <li><a href="#三步驟畫出第一張路線圖">三步驟畫出第一張路線圖</a></li>
+    <li><a href="#常用快捷鍵">常用快捷鍵</a></li>
+    <li><a href="#常見問題-faq">常見問題 FAQ</a></li>
+    <li><a href="#開發者資訊">開發者資訊</a></li>
+    <li><a href="#參與貢獻與翻譯">參與貢獻與翻譯</a></li>
+    <li><a href="#聯絡與社群">聯絡與社群</a></li>
+    <li><a href="#授權與致謝">授權與致謝</a></li>
+    <li><a href="#english">English Documentation</a></li>
   </ol>
 </details>
 
-<!-- ABOUT THE PROJECT -->
-## About The Project
+---
 
-[![Nodal Screenshot](.github/screen.png)](https://github.com/NEXTechTW/Nodal)
+## Nodal 是什麼？
 
-**Nodal** is a free, open-source editor for drawing metro, rail, and transit schematic maps right in your browser—or as a lightweight native Windows desktop app powered by Tauri 2.
+<div align="center">
+  <a href="https://github.com/NEXTechTW/Nodal">
+    <img src=".github/screen.png" alt="Nodal 編輯器畫面預覽" width="100%" />
+  </a>
+</div>
 
-Maps are stored as plain, version-controllable JSON (`schema v1`), so you can keep your transit networks in Git, share templates, and export publication-ready **SVG**, **PNG**, or **PDF** files with zero lock-in.
+**Nodal** 是一款專為「畫地鐵、捷運、輕軌、鐵路與公車路網圖」設計的免費工具，支援 **瀏覽器版** 與 **Windows 桌面版**。
 
-### Key Features
+無論你是：
+- 🚆 **鐵道迷 / 路線圖愛好者**：想畫自己的夢想捷運網或整理各地路網
+- 🏫 **學生 / 報告需求**：想做一張乾淨好看的交通示意圖放進簡報或論文
+- 🎨 **設計師 / 創作者**：不想從零拉貝茲曲線，想快速產出可再編輯的向量圖
 
-- **Octilinear Routing & Smooth Vector Curves** — Straight horizontal/vertical/45° segments with automatic 45° doglegs, 90° L-bends, and crisp native SVG quadratic Bézier corners that keep every station centered on its line.
-- **Parallel Line Offsets** — Lines sharing the same track automatically separate side-by-side so multi-line corridors stay readable.
-- **Interactive Line Station List** — Click any line in the left panel to expand and jump to every station along that route, with mini rail indicators for normal stops, interchanges, and termini.
-- **Custom Station Marks** — Choose normal stops, interchange rings, or terminus squares—or author custom SVG station marks inside the built-in Station Mark Editor.
-- **Bilingual Labels & Overlap Avoidance** — Display dual-language labels (e.g. Traditional Chinese + English), place names in any of 8 anchor directions, nudge manually, or auto-resolve collisions.
-- **Full Styling & Undo/Redo** — Customize colors, widths, line styles (solid, dashed, double), fonts, backgrounds, grids, corner radius, and unlimited undo/redo history.
-- **Import / Export & AARC Support** — Save/load plain JSON maps, import legacy [AARC](https://github.com/Aurouscia/aarc) map files, apply reusable JSON templates, and export to **SVG**, **PNG**, and **PDF**.
-- **i18n, Themes & Addon Window** — Ships with **7 interface languages** (synced via Crowdin), **13 built-in themes**, and an **Addons & Extensions Manager** (opens as a dedicated external window in the desktop build).
+Nodal 都能幫你省下大量時間，做出線條整齊、轉彎漂亮、站名清楚的專業路線圖。
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-### Built With
-
-* [![React][React.js]][React-url]
-* [![TypeScript][TypeScript-badge]][TypeScript-url]
-* [![Vite][Vite-badge]][Vite-url]
-* [![Zustand][Zustand-badge]][Zustand-url]
-* [![Tauri][Tauri-badge]][Tauri-url]
-* [![Rust][Rust-badge]][Rust-url]
-* [![Vitest][Vitest-badge]][Vitest-url]
-* [![Playwright][Playwright-badge]][Playwright-url]
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- GETTING STARTED -->
-## Getting Started
-
-Run Nodal locally in the browser or build the native desktop shell.
-
-### Prerequisites
-
-- **Node.js** 18+
-- **pnpm** 9+
-  ```sh
-  npm install -g pnpm@9
-  ```
-- *(Optional, for desktop builds)* **Rust** 1.77+ and the Tauri CLI — see [apps/desktop/README.md](apps/desktop/README.md).
-
-### Installation
-
-1. Clone the repository
-   ```sh
-   git clone https://github.com/NEXTechTW/Nodal.git
-   cd Nodal
-   ```
-2. Install workspace dependencies
-   ```sh
-   pnpm install
-   ```
-3. Start the development server
-   ```sh
-   pnpm dev
-   ```
-4. Open [http://localhost:5173](http://localhost:5173) in your browser.
-
-### Desktop App (Windows)
-
-Build the portable Tauri executable directly from `apps/desktop`:
-
-```sh
-pnpm --filter @nodal/web build
-cargo build --release --manifest-path apps/desktop/Cargo.toml
-```
-
-The executable is written to `apps/desktop/target/release/nodal-desktop.exe`. Full installer instructions (NSIS/MSI) are available in [apps/desktop/README.md](apps/desktop/README.md).
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- USAGE EXAMPLES -->
-## Usage
-
-1. Start from scratch with **New map**, open the sample network (**Lumen City**), or load a saved `.json` / `.aarc.json` file.
-2. Press **`A`** (Add Station) and click on the canvas to place stations.
-3. Press **`C`** (Connect) and drag from one station to another to draw a line.
-4. Click a station or line to edit names, colors, symbols, widths, and label placement in the right inspector panel.
-5. Click any line in the left panel to expand and inspect every station along that route.
-6. Export from the top toolbar: **SVG** (vector), **PNG** (2× image), or **PDF** (print view).
-
-### Essential Keyboard Shortcuts
-
-| Shortcut | Action |
-| :--- | :--- |
-| `V` | Select tool |
-| `A` | Add station tool |
-| `C` | Connect stations tool |
-| `H` | Pan hand tool |
-| `Space + Drag` | Temporary pan |
-| `Scroll Wheel` | Zoom to cursor |
-| `F` | Fit all in view |
-| `Ctrl + Z` / `Ctrl + Shift + Z` | Undo / Redo |
-| `Ctrl + D` | Duplicate selected station |
-| `Delete` / `Backspace` | Delete selected station |
-| `Ctrl + '` / `Ctrl + ;` / `Ctrl + R` | Toggle grid / snap / rulers |
-
-_For more guides and specs, check the [Tutorial](docs/TUTORIAL.md), [Architecture](docs/ARCHITECTURE.md), [JSON Format Spec](docs/FORMAT.md), and [Templates Guide](docs/TEMPLATES.md)._
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- PROJECT STRUCTURE -->
-## Project Structure
-
-```text
-Nodal/
-├── apps/
-│   ├── web/        # Vite web app entry & Playwright E2E tests
-│   └── desktop/    # Tauri 2 native desktop shell (Windows/macOS/Linux)
-├── packages/
-│   ├── core/       # Data model, geometry, octilinear routing, commands, AARC importer
-│   ├── renderer/   # SVG / PNG / PDF exporter
-│   ├── schema/     # JSON schema validation
-│   └── app/        # React editor UI, Zustand store, i18n locales, styles
-├── docs/           # Tutorial, format spec, architecture, templates
-└── examples/       # Sample map files (lumen-city.json)
-```
-
-Useful developer commands:
-
-```sh
-pnpm lint        # ESLint across all workspace packages
-pnpm typecheck   # TypeScript type checks
-pnpm test        # Vitest unit tests
-pnpm build       # Production build for all packages & web app
-```
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- ROADMAP -->
-## Roadmap
-
-- [x] Octilinear 0° / 45° / 90° auto-routing with smooth native SVG Bézier corners
-- [x] Automatic parallel track offsets for shared corridors
-- [x] Custom station mark editor & SVG artwork library
-- [x] Bilingual station labels & overlap auto-resolution
-- [x] Expandable per-line station list in the Lines panel
-- [x] 7 UI languages synced via Crowdin
-- [x] Native Windows desktop build (Tauri 2) with external Addon Manager window
-- [ ] Expanded plugin API (importers, exporters, checks, undoable commands) — see [docs/PLUGINS.md](docs/PLUGINS.md)
-- [ ] Pre-built NSIS/MSI release installers on GitHub Releases
-- [ ] Additional sample networks & community map templates
-
-See the [open issues](https://github.com/NEXTechTW/Nodal/issues) for a full list of proposed features and known issues.
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- CONTRIBUTING -->
-## Contributing
-
-Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
-
-Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before opening a pull request.
-
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/amazing-feature`)
-3. Commit your Changes (`git commit -m 'feat: add amazing feature'`)
-4. Run checks (`pnpm lint && pnpm test && pnpm build`)
-5. Push to the Branch (`git push origin feature/amazing-feature`)
-6. Open a Pull Request
-
-### Help Translate
-
-Translations are managed via [Crowdin](https://crowdin.com/project/nodal). Source strings live in `packages/app/src/locales/en.json` and sync automatically using `crowdin.yml`.
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- LICENSE -->
-## License
-
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for more information.
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- CONTACT -->
-## Contact
-
-- **GitHub:** [NEXTechTW/Nodal](https://github.com/NEXTechTW/Nodal)
-- **Discord:** [Join the Nodal community](https://discord.gg/cndyq8J5pa)
-- **Crowdin:** [crowdin.com/project/nodal](https://crowdin.com/project/nodal)
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- ACKNOWLEDGMENTS -->
-## Acknowledgments
-
-* [AARC](https://github.com/Aurouscia/aarc) for inspiring open transit map interchange compatibility
-* [Best-README-Template](https://github.com/othneildrew/Best-README-Template) for the README layout
-* [Crowdin](https://crowdin.com) for localization hosting
-* [Img Shields](https://shields.io) for README badges
-* [Google Fonts](https://fonts.google.com) & Noto Sans (SIL OFL) for signage typography
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+<p align="right">(<a href="#readme-top">回到頂部</a>)</p>
 
 ---
 
-## 繁體中文
+## 你能用它做到什麼？
 
-**Nodal** 是一個免費開源的捷運／鐵路路線圖編輯器，可直接於瀏覽器使用，也提供基於 Tauri 2 的 Windows 桌面版應用程式。
+| 功能 | 說明 |
+| :--- | :--- |
+| **🧭 自動 45° / 90° 漂亮轉彎** | 拖好車站就能自動變成整齊的水平、垂直與 45° 斜線，轉角平滑圓潤，車站永遠準確壓在線中心。 |
+| **↔️ 共線自動錯開** | 多條路線經過同一段時，會自動平行排開，不會疊在一起看不見。 |
+| **🏷️ 雙語站名 & 自動避讓** | 同時顯示中文主站名 + 英文副站名，文字可朝 8 個方向擺放，也能一鍵自動避開重疊。 |
+| **📍 點路線展開所有站點** | 在左側點一下路線名稱，就能展開這條線的所有車站，快速點選、編輯不怕找不到站。 |
+| **🎨 自由配色與自訂站標** | 內建真實世界捷運色票、實線／虛線／雙軌樣式，也能選圓點、轉乘環、終點方塊，或自己畫車站標誌。 |
+| **💾 存檔自由、支援 AARC** | 地圖存在你自己的電腦裡（通用 JSON 檔），隨時能備份或再編輯；舊的 [AARC](https://github.com/Aurouscia/aarc) 地圖也能直接匯入。 |
+| **📤 多種格式匯出** | 一鍵匯出 **SVG**（放大不失真，可丟進 Illustrator / Figma 繼續編）、**PNG** 高畫質圖片、或 **PDF** 直接列印。 |
+| **🌐 7 種介面語言 & 13 種主題** | 內建繁體中文、簡體中文、英文、日文、韓文、俄文、阿拉伯文，以及深色／淺色等多種主題。 |
 
-### 快速開始
+<p align="right">(<a href="#readme-top">回到頂部</a>)</p>
+
+---
+
+## 快速開始
+
+### 方式一：Windows 桌面版（推薦一般使用者）
+
+免架設環境，直接打開就能用：
+- 執行 `apps/desktop/target/release/nodal-desktop.exe`（可攜式免安裝版）
+- 或依 [apps/desktop/README.md](apps/desktop/README.md) 說明自行打包安裝程式
+
+> 💡 桌面版的「外掛與擴充功能管理員」會以**獨立視窗**開啟，不會擋住你正在畫的地圖。
+
+### 方式二：用瀏覽器開啟
+
+若你的電腦已安裝 [Node.js](https://nodejs.org/)（18 以上）與 `pnpm`：
 
 ```sh
 git clone https://github.com/NEXTechTW/Nodal.git
@@ -282,39 +118,260 @@ pnpm install
 pnpm dev
 ```
 
-打開瀏覽器前往 [http://localhost:5173](http://localhost:5173) 即可開始繪製。
+啟動後，打開瀏覽器前往 **[http://localhost:5173](http://localhost:5173)** 即可開始！
 
-### 桌面版（Windows）
+第一次進入時，你可以：
+- 點 **「新地圖」** 從空白畫布開始
+- 點 **「開啟範例」** 逛逛內建的示範城市 **Lumen City**
+- 點 **「載入 JSON」** 打開以前存的地圖或 `.aarc.json` 檔案
+
+<p align="right">(<a href="#readme-top">回到頂部</a>)</p>
+
+---
+
+## 三步驟畫出第一張路線圖
+
+1. **放車站** — 按下 **`A`**（或點左側「新增車站」圖示），在畫布上點一下就完成一站。
+2. **連路線** — 按下 **`C`**，先從左側新增一條路線並選好顏色，再從一站拖拉到另一站，線就會自動畫好並轉彎。
+3. **改名字與匯出** — 點選車站或路線，在右側輸入**站名（主要）**與**副站名（次要）**。完成後點右上角 **「匯出」**，就能存成圖片、向量檔或 PDF。
+
+> 想看更完整的圖文教學？請見 **[完整使用教學（docs/TUTORIAL.md）](docs/TUTORIAL.md)**。
+
+<p align="right">(<a href="#readme-top">回到頂部</a>)</p>
+
+---
+
+## 常用快捷鍵
+
+| 按鍵 | 功能 |
+| :--- | :--- |
+| `V` | 選取工具（點擊、拖曳移動車站） |
+| `A` | 新增車站 |
+| `C` | 連結車站建立路線 |
+| `H` / `空白鍵 + 拖曳` | 移動畫布視角 |
+| `滑鼠滾輪` | 放大 / 縮小 |
+| `F` | 縮放到剛好看見整張地圖 |
+| `Ctrl + Z` / `Ctrl + Shift + Z` | 復原 / 重做 |
+| `Ctrl + D` | 複製選取的車站 |
+| `Delete` / `Backspace` | 刪除選取的車站 |
+| `Ctrl + '` / `Ctrl + ;` / `Ctrl + R` | 開關網格 / 對齊網格 / 尺規 |
+
+<p align="right">(<a href="#readme-top">回到頂部</a>)</p>
+
+---
+
+## 常見問題 FAQ
+
+<details>
+  <summary><strong>Q1. Nodal 完全免費嗎？可以商用嗎？</strong></summary>
+  <p>可以！Nodal 採用 MIT 開源授權，完全免費、免註冊、無浮水印，個人與商業專案都能安心使用。</p>
+</details>
+
+<details>
+  <summary><strong>Q2. 我的地圖會上傳到別人伺服器嗎？</strong></summary>
+  <p>不會。你的地圖完全儲存在你的電腦裡，匯出成 JSON 檔即可自行備份或分享。只有開啟 Google 字型或線上擴充功能清單時才會連線讀取公開資源。</p>
+</details>
+
+<details>
+  <summary><strong>Q3. 我以前用 AARC 畫的地圖可以搬過來嗎？</strong></summary>
+  <p>可以！直接讀取 `.aarc.json` 檔案就能匯入原有的車站、路線、轉乘連線與轉折點。</p>
+</details>
+
+<details>
+  <summary><strong>Q4. 轉彎的圓角弧度可以調整嗎？</strong></summary>
+  <p>可以。在右側切換到「外觀」分頁，調整「轉角圓角弧度」滑桿，畫布會即時預覽變化。</p>
+</details>
+
+<details>
+  <summary><strong>Q5. 怎麼切換介面語言或深色模式？</strong></summary>
+  <p>從上方選單的「介面語言」即可即時切換 7 種語言；從「視窗」或右上角主題按鈕可切換 13 種配色主題。</p>
+</details>
+
+<p align="right">(<a href="#readme-top">回到頂部</a>)</p>
+
+---
+
+## 開發者資訊
+
+<details>
+  <summary><strong>展開專案結構、建置指令與技術棧</strong></summary>
+
+### 技術棧
+
+[![React][React.js]][React-url]
+[![TypeScript][TypeScript-badge]][TypeScript-url]
+[![Vite][Vite-badge]][Vite-url]
+[![Zustand][Zustand-badge]][Zustand-url]
+[![Tauri][Tauri-badge]][Tauri-url]
+[![Rust][Rust-badge]][Rust-url]
+[![Vitest][Vitest-badge]][Vitest-url]
+[![Playwright][Playwright-badge]][Playwright-url]
+
+### 專案目錄
+
+```text
+Nodal/
+├── apps/
+│   ├── web/        # 網頁版入口與 Playwright E2E 測試
+│   └── desktop/    # Tauri 2 桌面版外殼（Windows / macOS / Linux）
+├── packages/
+│   ├── core/       # 地圖資料結構、八向路線演算法、復原堆疊、AARC 匯入
+│   ├── renderer/   # SVG / PNG / PDF 匯出引擎
+│   ├── schema/     # JSON 格式驗證
+│   └── app/        # React 編輯器介面、Zustand 狀態管理、多國語系
+├── docs/           # 教學、格式規格、架構說明、範本指南
+└── examples/       # 範例地圖（lumen-city.json）
+```
+
+### 常用指令
+
+```sh
+pnpm lint        # 程式碼檢查（ESLint）
+pnpm typecheck   # TypeScript 型別檢查
+pnpm test        # 執行單元測試（Vitest）
+pnpm build       # 建置所有套件與網頁版
+```
+
+Windows 桌面版建置：
 
 ```sh
 pnpm --filter @nodal/web build
 cargo build --release --manifest-path apps/desktop/Cargo.toml
 ```
 
-產出的執行檔位於 `apps/desktop/target/release/nodal-desktop.exe`。詳細安裝檔說明請參考 [apps/desktop/README.md](apps/desktop/README.md)。
+更多文件：[架構說明](docs/ARCHITECTURE.md) · [JSON 格式規格](docs/FORMAT.md) · [範本指南](docs/TEMPLATES.md) · [外掛構想](docs/PLUGINS.md)
 
-### 主要功能
+</details>
 
-- **八向自動轉彎與平滑貝茲圓角**：支援 0° / 45° / 90° 自動路線幾何與平滑向量轉角，站點精準對齊路線中心。
-- **共線自動分流**：多條路線行經同一區間時會自動平行錯開。
-- **路線站點展開清單**：點擊左側路線即可展開並快速跳轉該線所有站點。
-- **自訂車站標記**：內建一般站、轉乘環、終點方塊與 SVG 車站標誌編輯器。
-- **雙語標籤與自動避讓**：支援主副站名雙語顯示（如中文 + 英文）、8 方向錨點與自動防重疊排版。
-- **多國語系與主題**：支援 7 種介面語言（Crowdin 同步）、13 種主題與獨立擴充套件視窗。
-- **匯入與匯出**：純 JSON 儲存（方便 Git 版控）、支援匯入 [AARC](https://github.com/Aurouscia/aarc) 地圖檔，並可匯出 **SVG**、**PNG**、**PDF**。
+<p align="right">(<a href="#readme-top">回到頂部</a>)</p>
 
-### 常用開發指令
+---
+
+## 參與貢獻與翻譯
+
+歡迎任何人一起讓 Nodal 變得更好！
+
+- **回報問題 / 提建議**：直接開 [GitHub Issue](https://github.com/NEXTechTW/Nodal/issues)
+- **貢獻程式碼**：請先閱讀 [CONTRIBUTING.md](CONTRIBUTING.md) 與 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)，提出 Pull Request 前請確認通過 `pnpm lint && pnpm test && pnpm build`
+- **協助翻譯**：前往 [Crowdin 專案](https://crowdin.com/project/nodal)（來源字串位於 `packages/app/src/locales/en.json`）
+
+<p align="right">(<a href="#readme-top">回到頂部</a>)</p>
+
+---
+
+## 聯絡與社群
+
+- **GitHub**：[NEXTechTW/Nodal](https://github.com/NEXTechTW/Nodal)
+- **Discord 社群**：[加入 Nodal Discord 伺服器](https://discord.gg/cndyq8J5pa)
+- **翻譯協作**：[crowdin.com/project/nodal](https://crowdin.com/project/nodal)
+
+---
+
+## 授權與致謝
+
+本專案採用 **[MIT License](LICENSE)** 開源授權。
+
+特別感謝：
+- [AARC](https://github.com/Aurouscia/aarc) — 啟發開放式軌道地圖格式互通
+- [Crowdin](https://crowdin.com) — 協助管理多國語系翻譯
+- [Best-README-Template](https://github.com/othneildrew/Best-README-Template) — README 排版靈感
+- [Google Fonts](https://fonts.google.com) 與 Noto Sans（SIL OFL）— 提供清晰易讀的字型
+
+<p align="right">(<a href="#readme-top">回到頂部</a>)</p>
+
+---
+
+<a id="english"></a>
+
+# English
+
+<div align="center">
+  <strong>A free, open-source transit &amp; metro map editor for the browser and Windows desktop.</strong>
+  <br />
+  No steep learning curve—click to place stations, drag to connect lines, and export crisp vector maps.
+  <br />
+  <br />
+  <a href="#quick-start-english"><strong>🚀 Quick Start »</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="docs/TUTORIAL.md">📖 Tutorial</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://github.com/NEXTechTW/Nodal/issues/new?labels=bug&template=bug_report.md">🐛 Report Bug</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://github.com/NEXTechTW/Nodal/issues/new?labels=enhancement&template=feature_request.md">💡 Request Feature</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#readme-top">🇹🇼 繁體中文</a>
+</div>
+
+## What is Nodal?
+
+**Nodal** makes it easy for anyone—transit fans, students, and designers—to draw clean schematic maps for subways, light rail, commuter trains, and buses. It runs in your browser or as a lightweight native **Windows** app built with Tauri 2.
+
+### Highlights
+
+- **Clean 45° / 90° Routing & Smooth Corners** — Automatic octilinear routing with crisp vector Bézier curves keeps every station centered right on its line.
+- **Automatic Parallel Offsets** — Lines sharing the same corridor separate neatly side-by-side so nothing overlaps.
+- **Bilingual Labels & Auto-Avoidance** — Show two languages at once (e.g. Chinese + English), pick from 8 label anchors, nudge manually, or auto-resolve overlaps.
+- **Expandable Line Station List** — Click any line in the left panel to expand and jump straight to every station along that route.
+- **Custom Station Marks & Styling** — Normal stops, interchange rings, terminus squares, or your own custom SVG station mark.
+- **Save Anywhere & AARC Import** — Maps save as plain local JSON files (no account, no cloud lock-in), and legacy [AARC](https://github.com/Aurouscia/aarc) maps open directly.
+- **Publication-Ready Exports** — Export **SVG** (infinite vector scaling), **PNG** (2× image), or **PDF** (print view).
+- **7 UI Languages & 13 Themes** — Includes Traditional/Simplified Chinese, English, Japanese, Korean, Russian, and Arabic, plus an external Addon Manager window on desktop.
+
+<a id="quick-start-english"></a>
+
+## Quick Start
+
+### Windows Desktop App
+
+Run `apps/desktop/target/release/nodal-desktop.exe` (portable), or see [apps/desktop/README.md](apps/desktop/README.md) to build an installer.
+
+### Web App (Local)
+
+Prerequisites: **Node.js 18+** and **pnpm 9+**.
 
 ```sh
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
+git clone https://github.com/NEXTechTW/Nodal.git
+cd Nodal
+pnpm install
+pnpm dev
 ```
 
-### 授權
+Open **[http://localhost:5173](http://localhost:5173)**, then choose **New map**, **Open example** (*Lumen City*), or **Load JSON**.
 
-採用 **MIT 授權條款**，詳見 [LICENSE](LICENSE)。
+## Draw Your First Map in 3 Steps
+
+1. **Place stations** — Press **`A`** and click anywhere on the canvas.
+2. **Connect lines** — Press **`C`**, add a line in the left panel, then drag from one station to another.
+3. **Rename & export** — Select a station to edit its primary/secondary names on the right, then click **Export** for SVG, PNG, or PDF.
+
+## Essential Shortcuts
+
+| Key | Action |
+| :--- | :--- |
+| `V` | Select / move stations |
+| `A` | Add station |
+| `C` | Connect stations |
+| `H` / `Space + Drag` | Pan canvas |
+| `Scroll Wheel` | Zoom to cursor |
+| `F` | Fit all in view |
+| `Ctrl + Z` / `Ctrl + Shift + Z` | Undo / Redo |
+| `Ctrl + D` | Duplicate station |
+| `Delete` / `Backspace` | Delete station |
+| `Ctrl + '` / `Ctrl + ;` / `Ctrl + R` | Toggle grid / snap / rulers |
+
+## FAQ
+
+- **Is Nodal free?** Yes — MIT licensed, no accounts, no watermarks, free for personal and commercial use.
+- **Where are my maps saved?** Directly on your computer as plain JSON files. Nothing is uploaded unless you share it yourself.
+- **Can I import AARC maps?** Yes — `.aarc.json` files open directly.
+
+## Contributing & Community
+
+- **Issues & Feature Requests:** [GitHub Issues](https://github.com/NEXTechTW/Nodal/issues)
+- **Pull Requests:** See [CONTRIBUTING.md](CONTRIBUTING.md) and run `pnpm lint && pnpm test && pnpm build`
+- **Translations:** Help translate on [Crowdin](https://crowdin.com/project/nodal)
+- **Discord:** [Join our Discord server](https://discord.gg/cndyq8J5pa)
+- **License:** [MIT](LICENSE)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
