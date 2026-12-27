@@ -2,7 +2,7 @@
  * Turns a MetroMap into a standalone SVG string for export.
  * Kept free of DOM calls so it can run in Node.
  */
-import { anchorBaseline, anchorOffset, chainPoints, chainPointsWithMeta, computeParallelOffsets, displayName, estimateTextWidth, labelBox, lineChains, offsetPolyline, roundedPolyline, roundedSvgPath, stationLabelLines, stationSymbolExtent, stationSymbolSVG, type MetroMap, type Vec2 } from "@nodal/core";
+import { anchorBaseline, anchorOffset, chainPointsWithMeta, computeParallelOffsets, displayName, estimateTextWidth, labelBox, lineChains, offsetPolyline, roundedPolyline, roundedSvgPath, stationLabelLines, stationSymbolExtent, stationSymbolSVG, type MetroMap, type Vec2 } from "@nodal/core";
 
 export interface RenderOptions {
   width?: number;

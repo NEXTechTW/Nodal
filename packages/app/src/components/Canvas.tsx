@@ -397,7 +397,7 @@ function DPadController({
           title="Pan Up"
           aria-label="Pan Up"
         >
-          ??
+          ▲
         </button>
         <button
           type="button"
@@ -406,7 +406,7 @@ function DPadController({
           title="Pan Left"
           aria-label="Pan Left"
         >
-          ?�?
+          ◀
         </button>
         <button
           type="button"
@@ -415,7 +415,7 @@ function DPadController({
           title="Fit Canvas View (F)"
           aria-label="Fit Canvas View"
         >
-          ??
+          ●
         </button>
         <button
           type="button"
@@ -424,7 +424,7 @@ function DPadController({
           title="Pan Right"
           aria-label="Pan Right"
         >
-          ??
+          ▶
         </button>
         <button
           type="button"
@@ -433,7 +433,7 @@ function DPadController({
           title="Pan Down"
           aria-label="Pan Down"
         >
-          ??
+          ▼
         </button>
       </div>
 
@@ -462,7 +462,7 @@ function DPadController({
           onClick={() => setCollapsed(true)}
           title="Minimize Controller"
         >
-          ??
+          ×
         </button>
       </div>
     </div>
