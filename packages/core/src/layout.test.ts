@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyMap } from "./types.js";
-import { avoidLabelOverlaps, chainPoints, computeParallelOffsets, labelBox, offsetPolyline, routedPoints, stationLabelLines, trackKey } from "./layout.js";
+import { avoidLabelOverlaps, chainPoints, chainPointsWithMeta, computeParallelOffsets, labelBox, octilinearRoute, offsetPolyline, routedPoints, stationLabelLines, trackKey } from "./layout.js";
 
 function twoStations() {
   const m = emptyMap("T");
@@ -154,5 +154,42 @@ describe("label avoidance", () => {
   it("is deterministic by id order", () => {
     const m = twoStations();
     expect(avoidLabelOverlaps(m)).toEqual(avoidLabelOverlaps(m));
+  });
+});
+
+describe("octilinearRoute", () => {
+  it("keeps aligned H, V, and 45° segments straight", () => {
+    expect(octilinearRoute({ x: 0, y: 0 }, { x: 100, y: 0 })).toEqual([{ x: 0, y: 0 }, { x: 100, y: 0 }]);
+    expect(octilinearRoute({ x: 0, y: 0 }, { x: 0, y: 100 })).toEqual([{ x: 0, y: 0 }, { x: 0, y: 100 }]);
+    expect(octilinearRoute({ x: 0, y: 0 }, { x: 100, y: 100 })).toEqual([{ x: 0, y: 0 }, { x: 100, y: 100 }]);
+  });
+  it("uses a 90° L-bend when continuing a horizontal or vertical run", () => {
+    expect(octilinearRoute({ x: 0, y: 100 }, { x: 120, y: 0 }, "H", "V")).toEqual([
+      { x: 0, y: 100 },
+      { x: 120, y: 100 },
+      { x: 120, y: 0 },
+    ]);
+    expect(octilinearRoute({ x: 0, y: 0 }, { x: 120, y: 80 }, "V", "H")).toEqual([
+      { x: 0, y: 0 },
+      { x: 0, y: 80 },
+      { x: 120, y: 80 },
+    ]);
+  });
+  it("uses a symmetric 45° S-bend otherwise", () => {
+    expect(octilinearRoute({ x: 0, y: 0 }, { x: 100, y: 200 })).toEqual([
+      { x: 0, y: 0 },
+      { x: 0, y: 50 },
+      { x: 100, y: 150 },
+      { x: 100, y: 200 },
+    ]);
+  });
+  it("marks only real stations as skipped in chainPointsWithMeta", () => {
+    const m = emptyMap("T");
+    m.stations["a"] = { id: "a", name: { en: "A" }, position: { x: 0, y: 0 }, kind: "normal", labelAnchor: "N" };
+    m.stations["b"] = { id: "b", name: { en: "B" }, position: { x: 100, y: 200 }, kind: "normal", labelAnchor: "N" };
+    m.lines["l1"] = { id: "l1", name: { en: "L1" }, color: "#000", style: "solid", segments: [{ from: "a", to: "b" }] };
+    const geo = chainPointsWithMeta(m, ["a", "b"], "l1", undefined, { octilinear: true });
+    expect(geo.points).toHaveLength(4);
+    expect([...geo.stationIndices]).toEqual([0, 3]);
   });
 });

@@ -129,7 +129,7 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
   for (const line of Object.values(map.lines)) {
     const w = line.width ?? 10;
     for (const chain of lineChains(map, line.id)) {
-      const { points, stationIndices } = chainPointsWithMeta(map, chain, line.id, offsets);
+      const { points, stationIndices } = chainPointsWithMeta(map, chain, line.id, offsets, { octilinear: true });
       if (points.length < 2) continue;
       const d = roundedSvgPath(points, map.style.cornerRadius, stationIndices);
       if (line.style === "double") {

@@ -406,7 +406,7 @@ function DPadController({
           title="Pan Left"
           aria-label="Pan Left"
         >
-          ?ï¿?
+          ?ï¿½?
         </button>
         <button
           type="button"
@@ -576,7 +576,7 @@ export function Canvas() {
     for (const line of Object.values(effectiveMap.lines)) {
       paths[line.id] = lineChains(effectiveMap, line.id)
         .map((chain) => {
-          const { points, stationIndices } = chainPointsWithMeta(effectiveMap, chain, line.id, parallel);
+          const { points, stationIndices } = chainPointsWithMeta(effectiveMap, chain, line.id, parallel, { octilinear: true });
           return points.length < 2 ? null : roundedSvgPath(points, cornerRadius, stationIndices);
         })
         .filter((d): d is string => Boolean(d));

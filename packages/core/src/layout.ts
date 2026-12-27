@@ -47,33 +47,127 @@ export interface ChainGeometry {
   stationIndices: Set<number>;
 }
 
+type AxisHint = "H" | "V" | "D" | null;
+
+function segmentAxis(a: Vec2, b: Vec2): AxisHint {
+  const dx = Math.abs(b.x - a.x);
+  const dy = Math.abs(b.y - a.y);
+  if (dx < 0.5 && dy < 0.5) return null;
+  if (dy < 0.5) return "H";
+  if (dx < 0.5) return "V";
+  if (Math.abs(dx - dy) < 0.5) return "D";
+  return null;
+}
+
+/**
+ * Route a single segment between `a` and `b` using clean octilinear (0°/45°/90°)
+ * geometry matching schematic transit maps:
+ * - Already-aligned segments (H / V / 45°) stay straight.
+ * - Segments joining orthogonal runs use a crisp 90° L-bend.
+ * - Otherwise use a symmetric 45° S-bend (V→45°→V or H→45°→H).
+ */
+export function octilinearRoute(
+  a: Vec2,
+  b: Vec2,
+  prevDir: AxisHint = null,
+  nextDir: AxisHint = null,
+): Vec2[] {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const adx = Math.abs(dx);
+  const ady = Math.abs(dy);
+  if (adx < 0.5 || ady < 0.5 || Math.abs(adx - ady) < 0.5) {
+    return [a, b];
+  }
+
+  const sx = dx > 0 ? 1 : -1;
+  const sy = dy > 0 ? 1 : -1;
+
+  // Prefer crisp 90° L-bends when continuing an orthogonal axis.
+  if (prevDir === "H" && nextDir !== "H") {
+    return [a, { x: b.x, y: a.y }, b];
+  }
+  if (prevDir === "V" && nextDir !== "V") {
+    return [a, { x: a.x, y: b.y }, b];
+  }
+  if (nextDir === "V" && prevDir !== "V") {
+    return [a, { x: b.x, y: a.y }, b];
+  }
+  if (nextDir === "H" && prevDir !== "H") {
+    return [a, { x: a.x, y: b.y }, b];
+  }
+
+  // Symmetric octilinear S-bend: straight -> 45° -> straight.
+  if (ady > adx) {
+    const stub = (ady - adx) / 2;
+    return [a, { x: a.x, y: a.y + sy * stub }, { x: b.x, y: b.y - sy * stub }, b];
+  }
+  const stub = (adx - ady) / 2;
+  return [a, { x: a.x + sx * stub, y: a.y }, { x: b.x - sx * stub, y: b.y }, b];
+}
+
+export interface ChainPointsOptions {
+  /** Auto-route unwaypointed diagonal segments as smooth 90°/45° octilinear bends. */
+  octilinear?: boolean;
+}
+
 /** Expand station chains into routed map points, tracking which indices are stations. */
 export function chainPointsWithMeta(
   map: MetroMap,
   chain: string[],
   lineId?: string,
   offsets?: Map<string, Map<number, number>>,
+  options?: ChainPointsOptions,
 ): ChainGeometry {
   const pts: Vec2[] = [];
   const stationIndices = new Set<number>();
   const line = lineId ? map.lines[lineId] : undefined;
+  const useOcti = options?.octilinear === true;
+
+  // Track the outgoing axis of the previous segment for smooth 90° transitions.
+  let prevDir: AxisHint = null;
+
   for (let i = 0; i < chain.length - 1; i++) {
     const fromId = chain[i]!;
     const toId = chain[i + 1]!;
     const a = map.stations[fromId]?.position;
     const b = map.stations[toId]?.position;
-    if (!a || !b) continue;
+    if (!a || !b) {
+      prevDir = null;
+      continue;
+    }
 
-    // Explicit waypoints define the segment geometry; otherwise draw straight.
-    let routed = routedPoints(a, b);
+    // Peek at the next segment's natural axis (if it has no waypoints).
+    let nextDir: AxisHint = null;
+    if (useOcti && i + 2 < chain.length) {
+      const nToId = chain[i + 2]!;
+      const nb = map.stations[nToId]?.position;
+      if (nb) nextDir = segmentAxis(b, nb);
+    }
+
+    // Explicit waypoints define the segment geometry; otherwise route straight or octilinear.
     let segIdx = -1;
+    let hasWaypoints = false;
     if (line) {
-      segIdx = line.segments.findIndex((s) => (s.from === fromId && s.to === toId) || (s.from === toId && s.to === fromId));
-      if (segIdx >= 0 && line.segments[segIdx]?.waypoints?.length) {
-        const isRev = line.segments[segIdx]!.from === toId && line.segments[segIdx]!.to === fromId;
-        const wps = line.segments[segIdx]!.waypoints!;
-        routed = isRev ? [a, ...[...wps].reverse(), b] : [a, ...wps, b];
-      }
+      segIdx = line.segments.findIndex(
+        (s) => (s.from === fromId && s.to === toId) || (s.from === toId && s.to === fromId),
+      );
+      hasWaypoints = Boolean(segIdx >= 0 && line.segments[segIdx]?.waypoints?.length);
+    }
+
+    let routed: Vec2[];
+    if (hasWaypoints && line) {
+      const isRev = line.segments[segIdx]!.from === toId && line.segments[segIdx]!.to === fromId;
+      const wps = line.segments[segIdx]!.waypoints!;
+      routed = isRev ? [a, ...[...wps].reverse(), b] : [a, ...wps, b];
+    } else if (useOcti) {
+      routed = octilinearRoute(a, b, prevDir, nextDir);
+    } else {
+      routed = routedPoints(a, b);
+    }
+
+    if (routed.length >= 2) {
+      prevDir = segmentAxis(routed[routed.length - 2]!, routed[routed.length - 1]!);
     }
 
     if (lineId && offsets && segIdx >= 0) {
