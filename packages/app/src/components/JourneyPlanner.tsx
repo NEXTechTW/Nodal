@@ -25,9 +25,9 @@ export function JourneyPlanner({ result }: { result: JourneyResult | null }) {
   const stations = useMemo(
     () =>
       Object.values(map.stations).sort((a, b) =>
-        stationDisplayName(map, a.id).localeCompare(stationDisplayName(map, b.id)),
+        stationDisplayName(map, a.id, uiLang).localeCompare(stationDisplayName(map, b.id, uiLang)),
       ),
-    [map],
+    [map, uiLang],
   );
 
   // Frame the route when the pair of endpoints changes. Editing the map while
@@ -91,7 +91,7 @@ export function JourneyPlanner({ result }: { result: JourneyResult | null }) {
             <option value="">{tr("JourneyChooseStation")}</option>
             {stations.map((station) => (
               <option key={station.id} value={station.id}>
-                {stationDisplayName(map, station.id)}
+                {stationDisplayName(map, station.id, uiLang, tr("Station"))}
               </option>
             ))}
           </select>
@@ -117,7 +117,7 @@ export function JourneyPlanner({ result }: { result: JourneyResult | null }) {
             <option value="">{tr("JourneyChooseStation")}</option>
             {stations.map((station) => (
               <option key={station.id} value={station.id}>
-                {stationDisplayName(map, station.id)}
+                {stationDisplayName(map, station.id, uiLang, tr("Station"))}
               </option>
             ))}
           </select>
@@ -155,7 +155,7 @@ export function JourneyPlanner({ result }: { result: JourneyResult | null }) {
                     />
                     <span className="journey-leg-name">
                       {map.lines[leg.lineId]
-                        ? displayName(map.lines[leg.lineId]!.name, map.lines[leg.lineId]!.id)
+                        ? displayName(map.lines[leg.lineId]!.name, map.lines[leg.lineId]!.id, uiLang)
                         : leg.lineId}
                     </span>
                   </div>
@@ -167,7 +167,7 @@ export function JourneyPlanner({ result }: { result: JourneyResult | null }) {
                             {" → "}
                           </span>
                         )}
-                        {stationDisplayName(map, id)}
+                        {stationDisplayName(map, id, uiLang, tr("Station"))}
                       </span>
                     ))}
                   </div>
@@ -178,11 +178,11 @@ export function JourneyPlanner({ result }: { result: JourneyResult | null }) {
                     <span className="journey-walk-label">{tr("JourneyWalk")}</span>
                   </div>
                   <div className="journey-stops">
-                    {stationDisplayName(map, leg.from)}
+                    {stationDisplayName(map, leg.from, uiLang, tr("Station"))}
                     <span className="journey-arrow" aria-hidden="true">
                       {" → "}
                     </span>
-                    {stationDisplayName(map, leg.to)}
+                    {stationDisplayName(map, leg.to, uiLang, tr("Station"))}
                   </div>
                 </li>
               ),

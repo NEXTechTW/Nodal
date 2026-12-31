@@ -89,6 +89,7 @@ Nodal 都能幫你省下大量時間，做出線條整齊、轉彎漂亮、站�
 | **🏷️ 雙語站名 & 自動避讓** | 同時顯示中文主站名 + 英文副站名，文字可朝 8 個方向擺放，也能一鍵自動避開重疊。 |
 | **📍 點路線展開所有站點** | 在左側點一下路線名稱，就能展開這條線的所有車站，快速點選、編輯不怕找不到站。 |
 | **🧰 左側工具列整合常用操作** | 畫圖工具、複製選取、開啟對齊、自動避開標籤重疊、網格／對齊／尺規、導覽地圖、標籤與轉乘徽章顯示、行程規劃、地圖檢查與快捷鍵說明都集中在左側，狀態一目了然。 |
+| **🌐 清單跟隨介面語言** | 左側路線與車站清單、行程規劃與地圖檢查會依介面語言顯示地圖中的對應譯名；地圖畫布與匯出仍依文件自己的標籤語言設定。 |
 | **🎨 自由配色與自訂站標** | 內建真實世界捷運色票、實線／虛線／雙軌樣式，也能選圓點、轉乘環、終點方塊，或自己畫車站標誌。 |
 | **💾 存檔自由、支援 AARC** | 地圖存在你自己的電腦裡（通用 JSON 檔），隨時能備份或再編輯；舊的 [AARC](https://github.com/Aurouscia/aarc) 地圖也能直接匯入。 |
 | **🗺️ 行程預覽與地圖檢查** | 按 **`J`** 或右鍵車站設定起終點，畫布會高亮路線並列出停靠站、轉乘與步行；「外觀」分頁的**地圖檢查**會找出未接路線、未命名、重疊站點與分斷路網，點一下即可跳到問題位置。 |
@@ -324,6 +325,7 @@ cargo build --release --manifest-path apps/desktop/Cargo.toml
 - **Bilingual Labels & Auto-Avoidance** — Show two languages at once (e.g. Chinese + English), pick from 8 label anchors, nudge manually, or auto-resolve overlaps.
 - **Expandable Line Station List** — Click any line in the left panel to expand and jump straight to every station along that route.
 - **All-in-One Tool Dock**: The left dock groups drawing tools, quick actions, view toggles, journey planning, map check, and keyboard shortcuts, with pressed states and tooltips that show shortcut keys.
+- **Lists Follow the Interface Language**: Line and station names in the editor lists, journey planner, and map check use the selected interface language when the map provides a matching translation, while the canvas and exports keep the map's own label language setting.
 - **Custom Station Marks & Styling** — Normal stops, interchange rings, terminus squares, or your own custom SVG station mark.
 - **Save Anywhere & AARC Import** — Maps save as plain local JSON files (no account, no cloud lock-in), and legacy [AARC](https://github.com/Aurouscia/aarc) maps open directly.
 - **Journey Preview & Map Check** — Press **`J`** or right-click a station to preview a route on the canvas with stops, transfers, and walks. Map check in the Appearance tab finds unconnected stations, unnamed stops, overlaps, and split networks, and jumps straight to each one.

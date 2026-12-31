@@ -1333,9 +1333,14 @@ export const useEditor = create<EditorState>((set, get) => {
   };
 });
 
-export function stationDisplayName(map: MetroMap, id: string): string {
+export function stationDisplayName(
+  map: MetroMap,
+  id: string,
+  lang?: string,
+  fallback = "Untitled station",
+): string {
   const s = map.stations[id];
-  return s ? displayName(s.name, "Untitled station") : id;
+  return s ? displayName(s.name, fallback, lang) : id;
 }
 
 /** Screen size of the canvas area, used by focus helpers. */

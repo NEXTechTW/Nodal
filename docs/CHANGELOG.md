@@ -1,5 +1,7 @@
 # Changelog
 
+0.7: editor lists, journey planner, status bar, context menus and map check now use the selected interface language for map names when a translation exists.
+
 0.6: expanded left tool dock with quick actions, view toggles and map panels, plus a show/hide all labels toggle with its own shortcut.
 
 0.5: multi-station selection with shift-click and marquee, group drag, nudge, duplicate and delete, align and distribute controls, and smart alignment guides.

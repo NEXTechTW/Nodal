@@ -173,11 +173,68 @@ export function emptyMap(title = "Untitled map"): MetroMap {
   };
 }
 
+const CHINESE_NAME_KEYS = ["zh-TW", "zh-Hant", "zh-HK", "zh-MO", "zh-CN", "zh-Hans", "zh-SG", "zh"];
+
+function nameLanguageKeys(lang: string): string[] {
+  const keys: string[] = [];
+  const add = (key: string) => {
+    if (key && !keys.some((k) => k.toLowerCase() === key.toLowerCase())) keys.push(key);
+  };
+  add(lang);
+  const lower = lang.toLowerCase();
+  const base = lower.split("-")[0] ?? lower;
+  if (base === "zh") {
+    const simplified =
+      lower.includes("hans") || lower === "zh-cn" || lower === "zh-sg" || lower === "zh-my";
+    if (simplified) {
+      ["zh-Hans", "zh-CN", "zh-SG", "zh", "zh-TW", "zh-Hant", "zh-HK", "zh-MO"].forEach(add);
+    } else {
+      ["zh-Hant", "zh-TW", "zh-HK", "zh-MO", "zh", "zh-Hans", "zh-CN", "zh-SG"].forEach(add);
+    }
+  } else if (base === "en") {
+    ["en", "en-US", "en-GB", "en-AU", "en-CA"].forEach(add);
+  } else if (base === "ja") {
+    ["ja", "ja-JP"].forEach(add);
+  } else if (base === "ko") {
+    ["ko", "ko-KR"].forEach(add);
+  } else if (base === "ru") {
+    ["ru", "ru-RU"].forEach(add);
+  } else if (base !== "ar") {
+    add(base);
+  }
+  return keys;
+}
+
+function findName(name: Record<string, string>, keys: string[]): string | undefined {
+  const entries = Object.entries(name);
+  for (const key of keys) {
+    const value = name[key];
+    if (typeof value === "string" && value.trim()) return value;
+    // Map files are hand-editable, so match language tags case-insensitively too.
+    const lower = key.toLowerCase();
+    const hit = entries.find(
+      ([k, v]) => k.toLowerCase() === lower && typeof v === "string" && v.trim(),
+    );
+    if (hit) return hit[1];
+  }
+  return undefined;
+}
+
 export function displayName(
   name: Record<string, string>,
   fallback = "Untitled",
   lang?: string,
 ): string {
-  const pick = (lang ? name[lang] : undefined) ?? name.en ?? name["zh-TW"] ?? Object.values(name)[0];
-  return pick && pick.trim() ? pick : fallback;
+  const keys: string[] = [];
+  const add = (key: string) => {
+    if (key && !keys.some((k) => k.toLowerCase() === key.toLowerCase())) keys.push(key);
+  };
+  if (lang?.trim()) nameLanguageKeys(lang).forEach(add);
+  // English and Traditional Chinese are the languages older maps are most
+  // likely to carry, so try them before arbitrary keys.
+  add("en");
+  add("zh-TW");
+  CHINESE_NAME_KEYS.forEach(add);
+  Object.keys(name).forEach(add);
+  return findName(name, keys) ?? fallback;
 }

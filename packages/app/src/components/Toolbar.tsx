@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { parseMapFile } from "@nodal/core";
+import { displayName, parseMapFile } from "@nodal/core";
 import { downloadPNG, downloadSVG, printPDF, toSVGString } from "@nodal/renderer";
 import { t } from "../i18n.js";
 import { isDarkTheme, useEditor } from "../store/useEditor.js";
@@ -229,7 +229,7 @@ export function Toolbar() {
                 }}
               />
               <span style={{ fontWeight: 600, color: "var(--color-text)" }}>
-                {activeLine.name.en || activeLineId}
+                {displayName(activeLine.name, activeLineId ?? tr("Line"), uiLang)}
               </span>
             </span>
           ) : (

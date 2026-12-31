@@ -1383,7 +1383,7 @@ export function Canvas() {
           header: true,
           label: multiSelected
             ? tr("SelectedStationsCount").replace("{count}", String(selectedStationIds.length))
-            : displayName(station.name, tr("Station")),
+            : displayName(station.name, tr("Station"), uiLang),
         },
         {
           id: "duplicate",
@@ -1456,7 +1456,7 @@ export function Canvas() {
       const hidden = Boolean(hiddenLineIds[line.id]);
       const width = line.width ?? 10;
       return [
-        { id: "title", header: true, label: displayName(line.name, tr("Line")) },
+        { id: "title", header: true, label: displayName(line.name, tr("Line"), uiLang) },
         {
           id: "color",
           label: tr("Color"),
@@ -2209,7 +2209,7 @@ export function Canvas() {
       ) : selectedStation ? (
         <div className="ctx-toolbar" role="toolbar" aria-label="Selected Station Actions">
           <span className="ctx-label">
-            {displayName(selectedStation.name, "Station")}
+            {displayName(selectedStation.name, tr("Station"), uiLang)}
           </span>
           <div className="ctx-sep" />
           <button

@@ -37,6 +37,34 @@ test("loading the example shows stations without console errors", async ({ page 
   expect(errors).toEqual([]);
 });
 
+test("left panel follows the interface language for map names", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("nodal:uillang", "zh-Hant");
+  });
+  await page.goto("/");
+  const startupFile = page.locator('.startup-window input[type="file"]');
+  const aarc = {
+    lines: [{ id: 1, pts: [1, 2], name: "橘線", nameSub: "Orange Line", color: "#F28C28" }],
+    points: [
+      { id: 1, pos: [160, 200], name: "龍潭轉運站", nameS: "Longtan Transfer Station" },
+      { id: 2, pos: [360, 200], name: "龍潭", nameS: "Longtan" },
+    ],
+  };
+  await startupFile.setInputFiles({
+    name: "orange-line.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(aarc)),
+  });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const line = page.locator(".line-item").first();
+  await expect(line.locator(".line-name")).toHaveText("橘線");
+  await line.click();
+  await expect(page.locator(".line-station-name")).toHaveText(["龍潭轉運站", "龍潭"]);
+  await page.locator(".line-station-item").first().click();
+  await expect(page.locator(".statusbar")).toContainText("車站: 龍潭轉運站");
+  await expect(page.locator('g[data-station="1"]')).toContainText("龍潭轉運站");
+});
+
 test("welcome and editor fit a narrow viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

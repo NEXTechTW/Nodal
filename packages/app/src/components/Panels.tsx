@@ -311,7 +311,7 @@ export function LinesPanel() {
                             aria-hidden="true"
                           />
                           <span className="line-name">
-                            {displayName(l.name, tr("Line"), map.style.labelLanguage)}
+                            {displayName(l.name, tr("Line"), uiLang)}
                           </span>
                           <span className="line-badge" title="Number of connected segments">
                             {l.segments.length}s
@@ -353,7 +353,7 @@ export function LinesPanel() {
                                       aria-hidden="true"
                                     />
                                     <span className="line-station-name">
-                                      {displayName(st.name, st.id, map.style.labelLanguage)}
+                                      {displayName(st.name, st.id, uiLang)}
                                     </span>
                                   </button>
                                 );
@@ -573,7 +573,7 @@ export function PropertiesPanel() {
   const focusStations = useEditor((s) => s.focusStations);
   const focusLine = useEditor((s) => s.focusLine);
   const stationNames = (ids: string[]) =>
-    ids.slice(0, 4).map((id) => stationDisplayName(map, id)).join(", ") +
+    ids.slice(0, 4).map((id) => stationDisplayName(map, id, uiLang, tr("Station"))).join(", ") +
     (ids.length > 4 ? ` +${ids.length - 4}` : "");
   const brokenLineIds = [...new Set(network.brokenSegments.map((seg) => seg.lineId))];
 
@@ -1552,7 +1552,7 @@ export function PropertiesPanel() {
                       <span className="check-issue-detail">
                         {network.emptyLineIds
                           .slice(0, 4)
-                          .map((id) => (map.lines[id] ? displayName(map.lines[id]!.name, id) : id))
+                          .map((id) => (map.lines[id] ? displayName(map.lines[id]!.name, id, uiLang) : id))
                           .join(", ")}
                       </span>
                     </button>
@@ -1574,7 +1574,7 @@ export function PropertiesPanel() {
                       <span className="check-issue-detail">
                         {brokenLineIds
                           .slice(0, 4)
-                          .map((id) => (map.lines[id] ? displayName(map.lines[id]!.name, id) : id))
+                          .map((id) => (map.lines[id] ? displayName(map.lines[id]!.name, id, uiLang) : id))
                           .join(", ")}
                       </span>
                     </button>
@@ -1598,7 +1598,7 @@ export function PropertiesPanel() {
                       <span className="check-issue-detail">
                         {network.overlappingStationGroups
                           .slice(0, 3)
-                          .map((group) => group.map((id) => stationDisplayName(map, id)).join(" = "))
+                          .map((group) => group.map((id) => stationDisplayName(map, id, uiLang, tr("Station"))).join(" = "))
                           .join("; ")}
                       </span>
                     </button>

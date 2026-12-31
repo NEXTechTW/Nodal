@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { emptyMap } from "@nodal/core";
-import { useEditor } from "./useEditor.js";
+import { stationDisplayName, useEditor } from "./useEditor.js";
 
 function fixture() {
   const m = emptyMap("T");
@@ -420,5 +420,20 @@ describe("label visibility toggle", () => {
     expect(useEditor.getState().stack.history().length).toBe(historyBefore);
     s.toggleLabels();
     expect(useEditor.getState().showLabels).toBe(true);
+  });
+});
+
+describe("map names follow the interface language", () => {
+  it("resolves Traditional Chinese UI to zh-TW map names", () => {
+    const map = emptyMap("Map");
+    map.stations["a"] = {
+      id: "a",
+      name: { en: "Longtan", "zh-TW": "龍潭" },
+      position: { x: 0, y: 0 },
+      kind: "normal",
+      labelAnchor: "N",
+    };
+    expect(stationDisplayName(map, "a", "zh-Hant")).toBe("龍潭");
+    expect(stationDisplayName(map, "a", "en")).toBe("Longtan");
   });
 });

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { analyzeNetwork } from "@nodal/core";
+import { analyzeNetwork, displayName } from "@nodal/core";
 import { t } from "../i18n.js";
 import { useEditor } from "../store/useEditor.js";
 
@@ -49,7 +49,7 @@ export function StatusBar() {
       {/* Selection detail */}
       {station && selectedStationIds.length <= 1 && (
         <span className="mono" style={{ color: "var(--color-accent)" }}>
-          {tr("Station")}: {station.name[uiLang] || station.name.en || station.id} (x: {Math.round(station.position.x)}, y: {Math.round(station.position.y)})
+          {tr("Station")}: {displayName(station.name, station.id, uiLang)} (x: {Math.round(station.position.x)}, y: {Math.round(station.position.y)})
         </span>
       )}
       {selectedStationIds.length > 1 && (
@@ -59,7 +59,7 @@ export function StatusBar() {
       )}
       {line && !station && (
         <span className="mono" style={{ color: "var(--color-accent)" }}>
-          {tr("Line")}: {line.name[uiLang] || line.name.en || line.id} ({line.segments.length} {tr("StatusSegments")})
+          {tr("Line")}: {displayName(line.name, line.id, uiLang)} ({line.segments.length} {tr("StatusSegments")})
         </span>
       )}
 
