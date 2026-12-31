@@ -1,5 +1,7 @@
 # Changelog
 
+0.8: redesigned the start window as an Adobe-style project hub with a top bar, project and resource navigation, template cards, and the community translation panel.
+
 0.7: editor lists, journey planner, status bar, context menus and map check now use the selected interface language for map names when a translation exists.
 
 0.6: expanded left tool dock with quick actions, view toggles and map panels, plus a show/hide all labels toggle with its own shortcut.

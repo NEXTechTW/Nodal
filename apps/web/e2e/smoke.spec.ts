@@ -27,6 +27,37 @@ test("panel tabs keep labels on one line", async ({ page }) => {
     .toEqual([]);
 });
 
+test("start menu is a project hub with template cards and a close button", async ({ page }) => {
+  await page.goto("/");
+  const hub = page.locator(".startup-window");
+  await expect(hub).toBeVisible();
+  await expect(hub.locator(".startup-title")).toHaveText("Start a project");
+  await expect(hub.locator(".startup-topbar-label")).toHaveText("Project");
+  await expect(hub.locator(".startup-list > li")).toHaveCount(3);
+  await expect(hub.locator(".startup-nav-item")).toHaveCount(5);
+  await expect(hub.locator(".startup-community .crowdin-panel")).toBeVisible();
+  await expect(hub.locator(".startup-art")).toBeVisible();
+
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("application", { name: /Transit map canvas/ })).toContainText("Harbor Terminus");
+
+  const openHub = async () => {
+    await page.getByRole("button", { name: "Window", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Show welcome window" }).click();
+    await expect(hub).toBeVisible();
+  };
+
+  await openHub();
+  await page.getByRole("listitem").filter({ hasText: "New map" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("application", { name: /Transit map canvas/ })).not.toContainText("Harbor Terminus");
+
+  await openHub();
+  await hub.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("loading the example shows stations without console errors", async ({ page }) => {
   const errors: string[] = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
