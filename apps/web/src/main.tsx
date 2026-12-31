@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { AddonManager, Editor } from "@nodal/app";
+import { AddonManager, Editor, installExternalLinkHandler } from "@nodal/app";
+
+installExternalLinkHandler();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root");

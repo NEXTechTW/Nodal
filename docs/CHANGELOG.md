@@ -1,5 +1,7 @@
 # Changelog
 
+0.9: external links in the desktop build now open in the default browser instead of inside the app window.
+
 0.8: redesigned the start window as an Adobe-style project hub with a top bar, project and resource navigation, template cards, and the community translation panel.
 
 0.7: editor lists, journey planner, status bar, context menus and map check now use the selected interface language for map names when a translation exists.

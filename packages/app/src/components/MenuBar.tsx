@@ -6,6 +6,7 @@ import { UI_THEMES, useEditor } from "../store/useEditor.js";
 import { exampleMap } from "../example.js";
 import { LogoImage } from "./LogoImage.js";
 import { openAddonManager } from "./AddonManager.js";
+import { openExternal } from "../externalLinks.js";
 import { isThemeAddonEnabled } from "./ThemePicker.js";
 
 type Item =
@@ -250,11 +251,11 @@ export function MenuBar() {
       items: [
         {
           label: L("CrowdinProject"),
-          action: () => window.open("https://crowdin.com/project/nodal", "_blank", "noopener"),
+          action: () => openExternal("https://crowdin.com/project/nodal"),
         },
         {
           label: L("TranslationSources"),
-          action: () => window.open("https://github.com/NEXTechTW/Nodal/blob/main/packages/app/src/locales/en.json", "_blank", "noopener"),
+          action: () => openExternal("https://github.com/NEXTechTW/Nodal/blob/main/packages/app/src/locales/en.json"),
         },
       ],
     },
@@ -265,15 +266,15 @@ export function MenuBar() {
         { divider: true },
         {
           label: L("OnlineDocs"),
-          action: () => window.open("https://github.com/NEXTechTW/Nodal/blob/main/docs/TUTORIAL.md", "_blank", "noopener"),
+          action: () => openExternal("https://github.com/NEXTechTW/Nodal/blob/main/docs/TUTORIAL.md"),
         },
         {
           label: L("JsonFormatSpec"),
-          action: () => window.open("https://github.com/NEXTechTW/Nodal/blob/main/docs/FORMAT.md", "_blank", "noopener"),
+          action: () => openExternal("https://github.com/NEXTechTW/Nodal/blob/main/docs/FORMAT.md"),
         },
         {
           label: L("GitHubRepo"),
-          action: () => window.open("https://github.com/NEXTechTW/Nodal", "_blank", "noopener"),
+          action: () => openExternal("https://github.com/NEXTechTW/Nodal"),
         },
       ],
     },

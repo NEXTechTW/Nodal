@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../i18n.js";
 import { useEditor } from "../store/useEditor.js";
+import { tauriInvoke } from "../externalLinks.js";
 import { ThemePicker } from "./ThemePicker.js";
+
+export { isTauriDesktop } from "../externalLinks.js";
 
 export type AddonCategory = "all" | "transit" | "localization" | "integrations" | "templates" | "enabled";
 
@@ -26,29 +29,17 @@ const REMOTE_MANIFESTS = [
   "https://cdn.jsdelivr.net/gh/xft0729/nodal-addon-theme@main/addon.json",
 ];
 
-type TauriInternals = {
-  invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-};
-
-export function isTauriDesktop(): boolean {
-  if (typeof window === "undefined") return false;
-  const w = window as Window & { __TAURI_INTERNALS__?: TauriInternals };
-  return typeof w.__TAURI_INTERNALS__?.invoke === "function";
-}
-
 /**
  * Opens the Addon Manager as an external native window on the Windows/desktop
  * Tauri build, or falls back to the in-page modal on the web.
  */
 export function openAddonManager(fallbackOpen: () => void): void {
-  const w = window as Window & { __TAURI_INTERNALS__?: TauriInternals };
-  if (typeof w.__TAURI_INTERNALS__?.invoke === "function") {
-    w.__TAURI_INTERNALS__
-      .invoke("open_addon_window")
-      .catch(() => fallbackOpen());
+  const pending = tauriInvoke("open_addon_window");
+  if (!pending) {
+    fallbackOpen();
     return;
   }
-  fallbackOpen();
+  pending.catch(() => fallbackOpen());
 }
 
 function normalizeAddon(raw: unknown): AddonMetadata | null {

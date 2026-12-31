@@ -58,6 +58,38 @@ test("start menu is a project hub with template cards and a close button", async
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("external links open through the desktop shell", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as Window & {
+      __TAURI_INTERNALS__?: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+      __nodalExternalCalls?: Array<{ cmd: string; args?: Record<string, unknown> }>;
+    };
+    w.__nodalExternalCalls = [];
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        w.__nodalExternalCalls!.push({ cmd, args });
+        return undefined;
+      },
+    };
+  });
+  await page.goto("/");
+  const hub = page.locator(".startup-window");
+  await expect(hub).toBeVisible();
+  await hub.locator('a[href="https://github.com/NEXTechTW/Nodal"]').click();
+  await hub.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("button", { name: "Help", exact: true }).click();
+  await page.getByRole("menuitem", { name: "GitHub repository" }).click();
+
+  const calls = await page.evaluate(
+    () => (window as unknown as { __nodalExternalCalls?: unknown }).__nodalExternalCalls,
+  );
+  expect(calls).toEqual([
+    { cmd: "open_external", args: { url: "https://github.com/NEXTechTW/Nodal" } },
+    { cmd: "open_external", args: { url: "https://github.com/NEXTechTW/Nodal" } },
+  ]);
+});
+
 test("loading the example shows stations without console errors", async ({ page }) => {
   const errors: string[] = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

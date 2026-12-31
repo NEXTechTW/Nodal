@@ -22,7 +22,7 @@ cd apps/desktop
 cargo tauri build
 ```
 
-Bundles land in `apps/desktop/target/release/bundle/`. The installer is in `bundle/nsis/` and the raw app is `target/release/nodal-desktop.exe`, which works as a portable build.
+Bundles land in `apps/desktop/target/release/bundle/`. The installer is in `bundle/nsis/` and the raw app is `target/release/nodal-desktop.exe`, which works as a portable build. External links open in the system default browser.
 
 The square app icon source is `icons/app-icon.png`. Regenerate the Windows, macOS and Linux icon files after replacing it:
 
