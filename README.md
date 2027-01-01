@@ -104,15 +104,7 @@ Nodal 都能幫你省下大量時間，做出線條整齊、轉彎漂亮、站�
 
 ## 快速開始
 
-### 方式一：Windows 桌面版（推薦一般使用者）
-
-免架設環境，直接打開就能用：
-- 執行 `apps/desktop/target/release/nodal-desktop.exe`（可攜式免安裝版）
-- 或依 [apps/desktop/README.md](apps/desktop/README.md) 說明自行打包安裝程式
-
-> 💡 桌面版的「外掛與擴充功能管理員」會以**獨立視窗**開啟，不會擋住你正在畫的地圖。
-
-### 方式二：用瀏覽器開啟
+### 用瀏覽器開啟
 
 若你的電腦已安裝 [Node.js](https://nodejs.org/)（18 以上）與 `pnpm`：
 
@@ -338,10 +330,6 @@ cargo build --release --manifest-path apps/desktop/Cargo.toml
 <a id="quick-start-english"></a>
 
 ## Quick Start
-
-### Windows Desktop App
-
-Run `apps/desktop/target/release/nodal-desktop.exe` (portable), or see [apps/desktop/README.md](apps/desktop/README.md) to build an installer.
 
 ### Web App (Local)
 
