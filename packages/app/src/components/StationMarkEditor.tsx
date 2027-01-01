@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createId, type StationSymbol, type StationSymbolLayer } from "@nodal/core";
+import { t } from "../i18n.js";
 import { importStationSymbolSVG } from "../stationSymbolImport.js";
 import { useEditor } from "../store/useEditor.js";
 import { StationSymbolArtwork } from "./StationSymbolArtwork.js";
@@ -9,7 +10,7 @@ function newLayer(type: "circle" | "rect" | "line"): StationSymbolLayer {
   return { id: createId(), type, x: 0, y: 0, width: 24, height: type === "line" ? 0 : 24, rotation: 0, fill: type === "line" ? "none" : "#ffffff", stroke: "currentColor", strokeWidth: 3 };
 }
 
-export function StationMarkEditor({ symbol, stationId, onClose }: { symbol?: StationSymbol | undefined; stationId?: string | undefined; onClose(): void }) {
+export function StationMarkEditor({ symbol, stationId, onClose, onSave }: { symbol?: StationSymbol | undefined; stationId?: string | undefined; onClose(): void; onSave?: (symbol: StationSymbol) => void }) {
   const [draft, setDraft] = useState<StationSymbol>(() => symbol ? structuredClone(symbol) : { id: createId(), name: "Custom mark", layers: [newLayer("circle")] });
   const [selectedId, setSelectedId] = useState(draft.layers[0]?.id);
   const [error, setError] = useState("");
@@ -18,6 +19,7 @@ export function StationMarkEditor({ symbol, stationId, onClose }: { symbol?: Sta
   const stage = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; layer: StationSymbolLayer } | null>(null);
   const save = useEditor((s) => s.saveStationSymbol);
+  const uiLang = useEditor((s) => s.uiLang);
   const [previewColor, setPreviewColor] = useState("#1473e6");
   const layer = draft.layers.find((l) => l.id === selectedId);
   useEffect(() => {
@@ -122,7 +124,7 @@ export function StationMarkEditor({ symbol, stationId, onClose }: { symbol?: Sta
           </> : <p className="mark-editor-hint">Add a shape or import an SVG to begin.</p>}
         </section>
       </div>
-      <footer className="mark-editor-footer"><span>Saved with this map. Shared marks update all stations using them.</span><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={!draft.name.trim() || !draft.layers.length} onClick={() => { save({ ...draft, name: draft.name.trim() }, stationId); onClose(); }}>Save{stationId ? " & Apply" : " Mark"}</button></footer>
+      <footer className="mark-editor-footer"><span>{onSave ? t(uiLang, "AssetMarkSavedHint") : "Saved with this map. Shared marks update all stations using them."}</span><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn btn-primary" disabled={!draft.name.trim() || !draft.layers.length} onClick={() => { const saved = { ...draft, name: draft.name.trim() }; if (onSave) onSave(saved); else save(saved, stationId); onClose(); }}>Save{stationId ? " & Apply" : " Mark"}</button></footer>
     </dialog>
   );
 }

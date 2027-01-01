@@ -8,6 +8,8 @@ import { Canvas } from "./components/Canvas.js";
 import { LinesPanel, PropertiesPanel } from "./components/Panels.js";
 import { StatusBar } from "./components/StatusBar.js";
 import { KeyboardShortcuts } from "./components/KeyboardShortcuts.js";
+import { AssetManager } from "./components/AssetManager.js";
+import { installAssetRequestListener } from "./assetBridge.js";
 import { useEditor, type Theme } from "./store/useEditor.js";
 import type { UiLang } from "./i18n.js";
 
@@ -22,10 +24,15 @@ export function Editor() {
   const setUiLang = useEditor((s) => s.setUiLang);
   const startupOpen = useEditor((s) => s.startupOpen);
   const setStartupOpen = useEditor((s) => s.setStartupOpen);
+  const assetManagerOpen = useEditor((s) => s.assetManagerOpen);
+  const setAssetManagerOpen = useEditor((s) => s.setAssetManagerOpen);
 
   useEffect(() => {
     document.documentElement.dataset["theme"] = theme;
   }, [theme]);
+
+  // Serve apply/capture requests sent by the standalone Asset Manager window.
+  useEffect(() => installAssetRequestListener(), []);
 
   // Keep theme and language synced when modified from the external Addons window.
   useEffect(() => {
@@ -109,6 +116,7 @@ export function Editor() {
       )}
 
       {startupOpen && <StartupWindow onClose={() => setStartupOpen(false)} />}
+      {assetManagerOpen && <AssetManager onClose={() => setAssetManagerOpen(false)} />}
       <KeyboardShortcuts />
     </div>
   );

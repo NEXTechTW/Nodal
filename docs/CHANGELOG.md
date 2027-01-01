@@ -1,5 +1,7 @@
 # Changelog
 
+0.11: asset manager with a shared library of station marks, line palettes, and map templates, import and export, capture from the current map, and a separate Asset Manager window on desktop.
+
 0.10: fixed map and template validation, multi-language undo history, line chaining and label placement; hardened SVG/PDF export and station mark limits; fixed drag and pointer edge cases, shortcut dialog focus, pan and zoom centering, journey reset, panel inputs, quick swatches, label editing and small-screen layout.
 
 0.9: external links in the desktop build now open in the default browser instead of inside the app window.

@@ -6,6 +6,7 @@ import { UI_THEMES, useEditor } from "../store/useEditor.js";
 import { exampleMap } from "../example.js";
 import { LogoImage } from "./LogoImage.js";
 import { openAddonManager } from "./AddonManager.js";
+import { openAssetManager } from "./AssetManager.js";
 import { openExternal } from "../externalLinks.js";
 import { isThemeAddonEnabled } from "./ThemePicker.js";
 
@@ -236,6 +237,10 @@ export function MenuBar() {
           action: () => setTheme(t.id),
         })),
         { divider: true },
+        {
+          label: L("AssetManagerTitle"),
+          action: () => openAssetManager(() => useEditor.getState().setAssetManagerOpen(true)),
+        },
         {
           label: L("AddonManager"),
           action: () => openAddonManager(() => useEditor.getState().setAddonManagerOpen(true)),

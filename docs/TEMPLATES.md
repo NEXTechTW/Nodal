@@ -38,6 +38,17 @@ Design it here, no file needed:
 
 Uploading does the same thing in reverse: the map recolours instantly. Undo (Ctrl+Z) reverts it.
 
+## Asset Manager
+
+The **Asset Manager** button in the toolbar (also under **Window**) keeps a library of station marks, line palettes, and map templates. The library is stored on this device.
+
+- **New template** starts from the default map style.
+- **Save map style** captures the current map style and line colours as a template. **Save line colors** and **Save map marks** capture the other asset kinds.
+- **Apply to map** updates styles and line colours, or applies a mark to the selected station. Stations and segments stay in place, and Undo reverts the edit.
+- **Import** adds assets from a `nodal-assets.json` file or a single template file. **Export all** saves the whole library, and **Export** in the detail pane saves one asset.
+
+On the desktop app, the Asset Manager opens in its own window. Changes there are shared with the editor window.
+
 ## What people build first
 
 - Station symbols: tune `stationRadius` + `cornerRadius` so general stations (`R03`), interchanges with badges (`BL12 / R10`), and termini (`BL01`) read at a glance. Thick lines + bilingual labels is the usual starting point.

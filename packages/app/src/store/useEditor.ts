@@ -170,6 +170,7 @@ interface EditorState {
   showMiniMap: boolean;
   shortcutsOpen: boolean;
   addonManagerOpen: boolean;
+  assetManagerOpen: boolean;
   linesPanelTab: "lines" | "history";
   propertiesTab: "props" | "map" | "align";
   /** Collapsible inspector sections, keyed by section key. Kept in the store so
@@ -216,6 +217,7 @@ interface EditorState {
   deleteLabel(id: string): void;
   deleteSelectedLabel(): void;
   applyTemplate(tpl: import("@nodal/core").StationTemplate): void;
+  applyLinePalette(name: string, colors: string[]): void;
 
   // actions
   setStartupOpen(open: boolean): void;
@@ -291,6 +293,7 @@ interface EditorState {
   toggleDPad(): void;
   setShortcutsOpen(open: boolean): void;
   setAddonManagerOpen(open: boolean): void;
+  setAssetManagerOpen(open: boolean): void;
   setLinesPanelTab(tab: "lines" | "history"): void;
   setPropertiesTab(tab: "props" | "map" | "align"): void;
   setSectionOpen(key: string, open: boolean): void;
@@ -359,6 +362,7 @@ export const useEditor = create<EditorState>((set, get) => {
     showMiniMap: getStoredBool("nodal:show_minimap", false),
     shortcutsOpen: false,
     addonManagerOpen: false,
+    assetManagerOpen: false,
     linesPanelTab: "lines",
     propertiesTab: "props",
     openSections: {},
@@ -477,6 +481,20 @@ export const useEditor = create<EditorState>((set, get) => {
       const before = get().map;
       dispatch(replaceMapCommand(`Template: ${tpl.name}`, before, applyTemplate(before, tpl)), {
         toast: `Template applied: ${tpl.name}`,
+      });
+    },
+    applyLinePalette: (name, colors) => {
+      const valid = colors.filter(isValidHexColor);
+      const before = get().map;
+      if (valid.length === 0 || Object.keys(before.lines).length === 0) return;
+      const lines: MetroMap["lines"] = {};
+      Object.entries(before.lines).forEach(([id, line], index) => {
+        const copy = structuredClone(line);
+        copy.color = valid[index % valid.length]!;
+        lines[id] = copy;
+      });
+      dispatch(replaceMapCommand(`Palette: ${name}`, before, { ...before, lines }), {
+        toast: `Palette applied: ${name}`,
       });
     },
     addStandaloneLabel: (pos, text = "Text") => {
@@ -677,6 +695,7 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
     setAddonManagerOpen: (open) => set({ addonManagerOpen: open }),
+    setAssetManagerOpen: (open) => set({ assetManagerOpen: open }),
     setLinesPanelTab: (tab) => set({ linesPanelTab: tab }),
     setPropertiesTab: (tab) => set({ propertiesTab: tab }),
     setSectionOpen: (key, open) =>

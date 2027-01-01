@@ -95,8 +95,9 @@ Nodal 都能幫你省下大量時間，做出線條整齊、轉彎漂亮、站�
 | **💾 存檔自由、支援 AARC** | 地圖存在你自己的電腦裡（通用 JSON 檔），隨時能備份或再編輯；舊的 [AARC](https://github.com/Aurouscia/aarc) 地圖也能直接匯入。 |
 | **🗺️ 行程預覽與地圖檢查** | 按 **`J`** 或右鍵車站設定起終點，畫布會高亮路線並列出停靠站、轉乘與步行；「外觀」分頁的**地圖檢查**會找出未接路線、未命名、重疊站點與分斷路網，點一下即可跳到問題位置。 |
 | **🧩 多站同時編輯** | 按住 **Shift** 點選或拖曳框選多個車站，整組一起拖曳、微調、複製或刪除；「對齊」分頁可將車站排成直線或平均間距，關閉網格對齊時拖曳還會顯示對齊輔助線。 |
+| **🎒 資產庫與獨立視窗** | 將自訂站標、路線配色與地圖樣式存成可重複使用的資產，可從目前地圖擷取、匯入或匯出 JSON，桌面版會在獨立視窗開啟資產管理員。 |
 | **📤 多種格式匯出** | 一鍵匯出 **SVG**（含會依序描繪的動畫 SVG）、**PNG** 高畫質圖片、或 **PDF** 直接列印。 |
-| **🌐 7 種介面語言 & 13 種主題** | 內建繁體中文、簡體中文、英文、日文、韓文、俄文、阿拉伯文，以及深色／淺色等多種主題。 |
+| **🌐 7 種介面語言 & 13 種主題** | 內建繁體中文、簡體中文、英文、日文、韓文、俄文、阿拉伯文，以及深色／淺色等多種主題；桌面版另提供擴充管理員與資產管理員獨立視窗。 |
 
 <p align="right">(<a href="#readme-top">回到頂部</a>)</p>
 
@@ -324,8 +325,9 @@ cargo build --release --manifest-path apps/desktop/Cargo.toml
 - **Save Anywhere & AARC Import** — Maps save as plain local JSON files (no account, no cloud lock-in), and legacy [AARC](https://github.com/Aurouscia/aarc) maps open directly.
 - **Journey Preview & Map Check** — Press **`J`** or right-click a station to preview a route on the canvas with stops, transfers, and walks. Map check in the Appearance tab finds unconnected stations, unnamed stops, overlaps, and split networks, and jumps straight to each one.
 - **Multi-Station Editing:** Shift-click or drag a marquee to select several stations, then drag, nudge, duplicate, or delete them together as one undo step. The Align tab lines stations up or spaces them evenly, and smart guides snap a dragged group to nearby stations when grid snap is off.
+- **Asset Library & Desktop Window**: Save custom station marks, line color palettes, and map styles as reusable assets, capture them from the current map, import or export JSON files, and manage them in a separate desktop window.
 - **Publication-Ready Exports** — Export **SVG** (static or animated draw-in that respects reduced-motion settings), **PNG** (2× image), or **PDF** (print view).
-- **7 UI Languages & 13 Themes** — Includes Traditional/Simplified Chinese, English, Japanese, Korean, Russian, and Arabic, plus an external Addon Manager window on desktop.
+- **7 UI Languages & 13 Themes**: Includes Traditional/Simplified Chinese, English, Japanese, Korean, Russian, and Arabic, plus separate Addon Manager and Asset Manager windows on desktop.
 
 <a id="quick-start-english"></a>
 

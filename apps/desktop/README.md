@@ -24,6 +24,8 @@ cargo tauri build
 
 Bundles land in `apps/desktop/target/release/bundle/`. The installer is in `bundle/nsis/` and the raw app is `target/release/nodal-desktop.exe`, which works as a portable build. External links open in the system default browser.
 
+The Addon Manager and Asset Manager open in their own windows. The Asset Manager library is stored on this device and shared with the editor window, so you can apply assets without closing the manager.
+
 The square app icon source is `icons/app-icon.png`. Regenerate the Windows, macOS and Linux icon files after replacing it:
 
 ```

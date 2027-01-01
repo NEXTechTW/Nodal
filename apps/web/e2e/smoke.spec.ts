@@ -613,3 +613,276 @@ test("label text edits the active language and background keeps the text color",
   await expect(textColor).toHaveValue("#123456");
   await expect(canvasLabel).toHaveAttribute("fill", "#123456");
 });
+
+test("desktop shell opens the asset manager as its own window", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as Window & {
+      __TAURI_INTERNALS__?: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+      __nodalCalls?: Array<{ cmd: string; args?: Record<string, unknown> }>;
+    };
+    w.__nodalCalls = [];
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        w.__nodalCalls!.push({ cmd, args });
+        return undefined;
+      },
+    };
+  });
+  await page.goto("/");
+  await page.locator(".startup-window").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Asset Manager", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Asset Manager" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Window", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Asset Manager" }).click();
+  const calls = await page.evaluate(
+    () => (window as unknown as { __nodalCalls?: Array<{ cmd: string }> }).__nodalCalls ?? [],
+  );
+  expect(calls.map((call) => call.cmd)).toEqual(["open_asset_window", "open_asset_window"]);
+});
+
+test("asset manager creates and applies a line palette", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Asset Manager", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Asset Manager" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".ext-empty-title")).toHaveText("No assets yet");
+
+  const sidebar = dialog.locator(".ext-sidebar");
+  await sidebar.getByRole("button", { name: "New palette", exact: true }).click();
+  await expect(dialog.locator(".ext-detail-title")).toHaveText("New palette");
+  const nameInput = dialog.getByLabel("Name", { exact: true });
+  await nameInput.fill("Brand colors");
+  await nameInput.press("Enter");
+  await expect(dialog.locator(".ext-detail-title")).toHaveText("Brand colors");
+  await expect(dialog.locator(".ext-row-name")).toHaveText("Brand colors");
+
+  const swatches = dialog.locator(".asset-swatch-row");
+  await expect(swatches).toHaveCount(8);
+  await dialog.getByRole("button", { name: "Add color", exact: true }).click();
+  await expect(swatches).toHaveCount(9);
+  await dialog.getByRole("button", { name: "Remove color 9", exact: true }).click();
+  await expect(swatches).toHaveCount(8);
+  await swatches.first().locator('input[type="color"]').fill("#ff0000");
+  await expect(swatches.first().locator("code")).toHaveText("#ff0000");
+
+  await dialog.getByRole("button", { name: "Apply to map", exact: true }).click();
+  await expect(dialog.locator(".asset-status")).toHaveText("Asset applied.");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".line-item .line-swatch").first()).toHaveCSS("background-color", "rgb(255, 0, 0)");
+
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("nodal:assets") ?? "null"));
+  expect(stored.assets).toHaveLength(1);
+  expect(stored.assets[0]).toMatchObject({ kind: "palette", name: "Brand colors" });
+  expect(stored.assets[0].colors[0]).toBe("#ff0000");
+});
+
+test("asset manager edits a template, duplicates and deletes it, then applies it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Asset Manager", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Asset Manager" });
+  const sidebar = dialog.locator(".ext-sidebar");
+  await sidebar.getByRole("button", { name: "New template", exact: true }).click();
+
+  const nameInput = dialog.getByLabel("Name", { exact: true });
+  await nameInput.fill("Print look");
+  await nameInput.press("Enter");
+  await expect(dialog.locator(".ext-detail-title")).toHaveText("Print look");
+
+  const background = dialog.locator('input[type="color"][aria-label="Background"]');
+  await background.fill("#fafafa");
+  await expect(dialog.locator(".asset-color-input code").first()).toHaveText("#fafafa");
+  const fontSize = dialog.getByRole("spinbutton", { name: "Font Size", exact: true });
+  await fontSize.fill("18");
+  await fontSize.press("Enter");
+  await expect(fontSize).toHaveValue("18");
+  const description = dialog.getByLabel("Description", { exact: true });
+  await description.fill("For printed maps");
+  await dialog.locator(".ext-detail-title").click();
+  await expect(description).toHaveValue("For printed maps");
+  const swatches = dialog.locator(".asset-swatch-row");
+  await swatches.first().locator('input[type="color"]').fill("#00aa55");
+
+  await dialog.getByRole("button", { name: "Duplicate", exact: true }).click();
+  await expect(dialog.locator(".ext-row")).toHaveCount(2);
+  await expect(dialog.locator(".ext-detail-title")).toHaveText("Print look (copy)");
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await dialog.getByRole("button", { name: "Confirm delete", exact: true }).click();
+  await expect(dialog.locator(".asset-row")).toHaveCount(1);
+  await expect(dialog.locator(".ext-row-name")).toHaveText("Print look");
+
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("nodal:assets") ?? "null"));
+  expect(stored.assets).toHaveLength(1);
+  expect(stored.assets[0].template).toMatchObject({
+    name: "Print look",
+    description: "For printed maps",
+    style: { background: "#fafafa", fontSize: 18 },
+  });
+  expect(stored.assets[0].template.linePalette[0]).toBe("#00aa55");
+
+  await dialog.getByRole("button", { name: "Apply to map", exact: true }).click();
+  await expect(dialog.locator(".asset-status")).toHaveText("Asset applied.");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator(".panel-tab").filter({ hasText: "Appearance" }).click();
+  await expect(page.locator('input[type="text"][aria-label="Background"]')).toHaveValue("#FAFAFA");
+  await expect(page.locator(".line-item .line-swatch").first()).toHaveCSS("background-color", "rgb(0, 170, 85)");
+});
+
+test("asset manager saves marks, captures map assets, and searches the library", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const station = page.locator("g[data-station]").first();
+  const marker = await station.locator(":scope > circle").first().boundingBox();
+  expect(marker).not.toBeNull();
+  await page.mouse.click(marker!.x + marker!.width / 2, marker!.y + marker!.height / 2);
+
+  await page.getByRole("button", { name: "Asset Manager", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Asset Manager" });
+  const sidebar = dialog.locator(".ext-sidebar");
+  await sidebar.getByRole("button", { name: "New mark", exact: true }).click();
+  const markDialog = page.getByRole("dialog", { name: "Station Mark Editor" });
+  await expect(markDialog).toBeVisible();
+  await markDialog.getByLabel("Mark name").fill("Ring");
+  await markDialog.getByRole("button", { name: "Save Mark", exact: true }).click();
+  await expect(markDialog).toHaveCount(0);
+  await expect(dialog.locator(".ext-detail-title")).toHaveText("Ring");
+  await expect(dialog.locator(".ext-row-name")).toHaveText("Ring");
+  await expect(dialog.locator(".asset-hint").filter({ hasText: "Layers: 1" })).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Apply to map", exact: true }).click();
+  await expect(dialog.locator(".asset-status")).toHaveText("Asset applied.");
+
+  await sidebar.getByRole("button", { name: "Save map marks", exact: true }).click();
+  await expect(dialog.locator(".asset-status")).toHaveText("Map marks saved.");
+  await sidebar.getByRole("button", { name: "Save line colors", exact: true }).click();
+  await expect(dialog.locator(".asset-status")).toHaveText("Line colors saved.");
+  await sidebar.getByRole("button", { name: "Save map style", exact: true }).click();
+  await expect(dialog.locator(".asset-status")).toHaveText("Map style saved.");
+
+  await dialog.getByRole("tab", { name: /All/ }).click();
+  await expect(dialog.locator(".asset-row")).toHaveCount(3);
+  await dialog.getByRole("tab", { name: /Station marks/ }).click();
+  await expect(dialog.locator(".asset-row")).toHaveCount(1);
+  await dialog.getByRole("tab", { name: /All/ }).click();
+  await dialog.getByLabel("Search assets").fill("no such asset");
+  await expect(dialog.locator(".ext-empty-title")).toHaveText("No matching assets");
+  await dialog.getByRole("button", { name: "Clear filter" }).click();
+  await expect(dialog.locator(".asset-row")).toHaveCount(3);
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    sidebar.getByRole("button", { name: "Export all", exact: true }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("nodal-assets.json");
+  const stream = await download.createReadStream();
+  expect(stream).not.toBeNull();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+  const exported = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+    assets: Array<{ kind: string; name: string }>;
+  };
+  expect(exported.assets.map((asset) => asset.kind).sort()).toEqual(["mark", "palette", "template"]);
+
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("nodal:assets") ?? "null"));
+  const mark = stored.assets.find((asset: { kind: string }) => asset.kind === "mark");
+  expect(mark.name).toBe("Ring");
+  expect(mark.symbol.layers).toHaveLength(1);
+});
+
+test("asset manager imports libraries, exports one asset, and deletes it", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".startup-window").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Asset Manager", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Asset Manager" });
+  const fileInput = dialog.locator('input[type="file"]');
+
+  await fileInput.setInputFiles({
+    name: "empty.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ version: 1, assets: [] })),
+  });
+  await expect(dialog.locator(".asset-status")).toHaveText("No valid assets found in that file.");
+  await expect(dialog.locator(".ext-empty-title")).toHaveText("No assets yet");
+
+  await fileInput.setInputFiles({
+    name: "import.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        version: 1,
+        assets: [
+          { kind: "palette", id: "imp-palette", name: "Imported palette", colors: ["#112233", "#445566"] },
+          {
+            kind: "template",
+            id: "imp-template",
+            name: "Imported template",
+            template: {
+              name: "Imported template",
+              style: { background: "#F0F0F0", fontSize: 15 },
+              linePalette: ["#112233"],
+            },
+          },
+          { kind: "palette", id: "bad", name: "Broken", colors: [] },
+        ],
+      }),
+    ),
+  });
+  await expect(dialog.locator(".asset-status")).toHaveText("2 assets imported.");
+  await expect(dialog.locator(".asset-row")).toHaveCount(1);
+  await dialog.getByRole("tab", { name: /All/ }).click();
+  await expect(dialog.locator(".asset-row")).toHaveCount(2);
+  await expect(dialog.getByRole("tab", { name: /Map templates/ })).toContainText("1");
+  const templateRow = dialog.locator(".asset-row").filter({ hasText: "Imported template" });
+  await templateRow.click();
+  await expect(dialog.locator(".ext-detail-title")).toHaveText("Imported template");
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await dialog.getByRole("button", { name: "Confirm delete", exact: true }).click();
+  await expect(dialog.locator(".asset-row")).toHaveCount(1);
+  await expect(dialog.locator(".asset-status")).toHaveText("Asset deleted.");
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    dialog.getByRole("button", { name: "Export", exact: true }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("Imported-palette.json");
+  const stream = await download.createReadStream();
+  expect(stream).not.toBeNull();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+  const exported = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+    assets: Array<{ kind: string; name: string }>;
+  };
+  expect(exported.assets).toHaveLength(1);
+  expect(exported.assets[0]).toMatchObject({ kind: "palette", name: "Imported palette" });
+});
+
+test("asset manager window runs in its own page and talks to the editor", async ({ page, context }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const assets = await context.newPage();
+  await assets.goto("/?window=assets");
+  await expect(assets.locator(".asset-win.is-standalone")).toBeVisible();
+  await expect(assets.locator(".app-shell")).toHaveCount(0);
+  await expect(assets.locator(".startup-window")).toHaveCount(0);
+
+  const sidebar = assets.locator(".ext-sidebar");
+  await sidebar.getByRole("button", { name: "Save line colors", exact: true }).click();
+  await expect(assets.locator(".asset-status")).toHaveText("Line colors saved.");
+  await expect(assets.locator(".ext-detail-title")).toHaveText("Map colors");
+
+  const firstSwatch = assets.locator(".asset-swatch-row input[type=color]").first();
+  await firstSwatch.fill("#ff0000");
+  await assets.getByRole("button", { name: "Apply to map", exact: true }).click();
+  await expect(assets.locator(".asset-status")).toHaveText("Asset applied.");
+  await expect(page.locator(".line-item .line-swatch").first()).toHaveCSS("background-color", "rgb(255, 0, 0)");
+  await expect(page.locator(".toast")).toContainText("Asset applied.");
+  await assets.close();
+});

@@ -4,9 +4,11 @@ import { downloadPNG, downloadSVG, printPDF, toSVGString } from "@nodal/renderer
 import { t } from "../i18n.js";
 import { isDarkTheme, useEditor } from "../store/useEditor.js";
 import { AddonManager, openAddonManager } from "./AddonManager.js";
+import { openAssetManager } from "./AssetManager.js";
 import { ThemePicker, isThemeAddonEnabled } from "./ThemePicker.js";
 import {
   AddStationIcon,
+  AssetsIcon,
   ConnectIcon,
   DiscordIcon,
   ExportIcon,
@@ -47,6 +49,7 @@ export function Toolbar() {
   const fileWrapRef = useRef<HTMLDivElement>(null);
   const addonManagerOpen = useEditor((s) => s.addonManagerOpen);
   const setAddonManagerOpen = useEditor((s) => s.setAddonManagerOpen);
+  const setAssetManagerOpen = useEditor((s) => s.setAssetManagerOpen);
   const [themeAddonOn, setThemeAddonOn] = useState(() => isThemeAddonEnabled());
 
   useEffect(() => {
@@ -309,6 +312,16 @@ export function Toolbar() {
           {isDarkTheme(theme) ? <SunIcon /> : <MoonIcon />}
         </button>
       )}
+
+      <button
+        type="button"
+        className="btn btn-tool icon-btn"
+        aria-label={tr("AssetManagerTitle")}
+        title={tr("AssetManagerTitle")}
+        onClick={() => openAssetManager(() => setAssetManagerOpen(true))}
+      >
+        <AssetsIcon />
+      </button>
 
       <button
         type="button"

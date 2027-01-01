@@ -65,9 +65,35 @@ async fn open_addon_window(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+async fn open_asset_window(app: AppHandle) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("assets") {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    WebviewWindowBuilder::new(&app, "assets", WebviewUrl::App("index.html".into()))
+        .title("Nodal - Asset Manager")
+        .initialization_script("window.__NODAL_WINDOW__ = 'assets';")
+        .inner_size(1040.0, 700.0)
+        .min_inner_size(760.0, 520.0)
+        .resizable(true)
+        .center()
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_addon_window, open_external])
+        .invoke_handler(tauri::generate_handler![
+            open_addon_window,
+            open_asset_window,
+            open_external
+        ])
         .setup(|app| {
             // Bundled font note: Noto Sans (SIL OFL) ships with the shell.
             // The editor falls back to system fonts in the browser.
