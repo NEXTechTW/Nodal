@@ -78,7 +78,7 @@ export function Editor() {
             transform: "translateX(-50%)",
             right: 16,
             maxWidth: 640,
-            zIndex: 100,
+            zIndex: 200,
           }}
         >
           <div className="error-banner">

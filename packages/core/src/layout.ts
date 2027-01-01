@@ -17,16 +17,47 @@ export function trackKey(a: string, b: string): string {
 export function lineChains(map: MetroMap, lineId: string): string[][] {
   const line = map.lines[lineId];
   if (!line) return [];
+  const remaining = line.segments.map((seg) => ({ from: seg.from, to: seg.to }));
   const chains: string[][] = [];
-  for (const seg of line.segments) {
-    const idx = chains.findIndex((c) => c[c.length - 1] === seg.from);
-    if (idx >= 0) chains[idx]!.push(seg.to);
-    else {
-      // Reverse match: from is the end of a chain stored backwards.
-      const revIdx = chains.findIndex((c) => c[0] === seg.to);
-      if (revIdx >= 0) chains[revIdx]!.unshift(seg.from);
-      else chains.push([seg.from, seg.to]);
+  // Grow each chain from both ends so segment storage order does not split a
+  // contiguous line into fragments.
+  while (remaining.length > 0) {
+    const seed = remaining.shift()!;
+    const chain = [seed.from, seed.to];
+    let changed = true;
+    while (changed && remaining.length > 0) {
+      changed = false;
+      const end = chain[chain.length - 1]!;
+      let idx = remaining.findIndex((s) => s.from === end);
+      if (idx >= 0) {
+        chain.push(remaining[idx]!.to);
+        remaining.splice(idx, 1);
+        changed = true;
+        continue;
+      }
+      idx = remaining.findIndex((s) => s.to === end);
+      if (idx >= 0) {
+        chain.push(remaining[idx]!.from);
+        remaining.splice(idx, 1);
+        changed = true;
+        continue;
+      }
+      const start = chain[0]!;
+      idx = remaining.findIndex((s) => s.to === start);
+      if (idx >= 0) {
+        chain.unshift(remaining[idx]!.from);
+        remaining.splice(idx, 1);
+        changed = true;
+        continue;
+      }
+      idx = remaining.findIndex((s) => s.from === start);
+      if (idx >= 0) {
+        chain.unshift(remaining[idx]!.to);
+        remaining.splice(idx, 1);
+        changed = true;
+      }
     }
+    chains.push(chain);
   }
   return chains.filter((c) => c.length > 1);
 }
@@ -130,6 +161,30 @@ export function chainPointsWithMeta(
   // Track the outgoing axis of the previous segment for smooth 90° transitions.
   let prevDir: AxisHint = null;
 
+  // Assign each chain step to a distinct segment occurrence. Unordered
+  // endpoint matching would reuse the first segment when a line visits the
+  // same station pair twice (for example an AARC loop).
+  const segmentForStep: number[] = new Array(Math.max(0, chain.length - 1)).fill(-1);
+  if (line) {
+    const used = new Set<number>();
+    for (let i = 0; i < chain.length - 1; i++) {
+      const fromId = chain[i]!;
+      const toId = chain[i + 1]!;
+      let idx = line.segments.findIndex(
+        (s, si) => !used.has(si) && s.from === fromId && s.to === toId,
+      );
+      if (idx < 0) {
+        idx = line.segments.findIndex(
+          (s, si) => !used.has(si) && s.from === toId && s.to === fromId,
+        );
+      }
+      if (idx >= 0) {
+        segmentForStep[i] = idx;
+        used.add(idx);
+      }
+    }
+  }
+
   for (let i = 0; i < chain.length - 1; i++) {
     const fromId = chain[i]!;
     const toId = chain[i + 1]!;
@@ -140,22 +195,20 @@ export function chainPointsWithMeta(
       continue;
     }
 
+    // Explicit waypoints define the segment geometry; otherwise route straight or octilinear.
+    const segIdx = segmentForStep[i] ?? -1;
+    const hasWaypoints = Boolean(segIdx >= 0 && line?.segments[segIdx]?.waypoints?.length);
+
     // Peek at the next segment's natural axis (if it has no waypoints).
     let nextDir: AxisHint = null;
     if (useOcti && i + 2 < chain.length) {
-      const nToId = chain[i + 2]!;
-      const nb = map.stations[nToId]?.position;
-      if (nb) nextDir = segmentAxis(b, nb);
-    }
-
-    // Explicit waypoints define the segment geometry; otherwise route straight or octilinear.
-    let segIdx = -1;
-    let hasWaypoints = false;
-    if (line) {
-      segIdx = line.segments.findIndex(
-        (s) => (s.from === fromId && s.to === toId) || (s.from === toId && s.to === fromId),
-      );
-      hasWaypoints = Boolean(segIdx >= 0 && line.segments[segIdx]?.waypoints?.length);
+      const nextSegIdx = segmentForStep[i + 1] ?? -1;
+      const nextHasWaypoints = Boolean(nextSegIdx >= 0 && line?.segments[nextSegIdx]?.waypoints?.length);
+      if (!nextHasWaypoints) {
+        const nToId = chain[i + 2]!;
+        const nb = map.stations[nToId]?.position;
+        if (nb) nextDir = segmentAxis(b, nb);
+      }
     }
 
     let routed: Vec2[];
@@ -356,7 +409,9 @@ export function stationLabelLines(
   const y = station.position.y + off.y + (station.labelOffset?.y ?? 0);
   const fs = map.style.fontSize;
   const textAnchor = anchorTextAnchor(anchor);
-  const zh = station.name["zh-TW"] || station.name["zh"];
+  const zh = ["zh-TW", "zh-Hant", "zh-HK", "zh-MO", "zh", "zh-Hans", "zh-CN", "zh-SG"]
+    .map((key) => station.name[key])
+    .find((value) => typeof value === "string" && value.trim().length > 0);
   const en = station.name["en"];
 
   if (bilingual && zh && en) {
@@ -473,7 +528,7 @@ export function placeLineLabels(map: MetroMap, bilingual = true): Record<string,
   for (const line of Object.values(map.lines)) {
     const text = displayName(line.name, "Line", map.style.labelLanguage);
     if (!text.trim()) continue;
-    const gap = (line.width ?? 8) / 2 + fs * 1.15 + 4;
+    const gap = (line.width ?? 10) / 2 + fs * 1.15 + 4;
     const candidates: LineLabelPlacement[] = [];
 
     for (const seg of line.segments) {

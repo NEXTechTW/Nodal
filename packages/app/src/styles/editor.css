@@ -1730,6 +1730,16 @@ kbd {
   .addon-modal-footer-info { flex-wrap: wrap; }
 }
 
+/* Very narrow screens: keep every menu and toolbar control reachable. */
+@media (max-width: 360px) {
+  .menubar { padding-inline: 2px; gap: 0; }
+  .menu-logo { padding-inline: 2px; }
+  .menu-logo img { max-width: 32px; }
+  .menu-btn { padding-inline: 1px; }
+  .toolbar { padding-inline: 4px; gap: 2px; }
+  .toolbar-sep { margin-inline: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

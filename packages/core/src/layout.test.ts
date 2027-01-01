@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyMap } from "./types.js";
-import { avoidLabelOverlaps, chainPoints, chainPointsWithMeta, computeParallelOffsets, labelBox, octilinearRoute, offsetPolyline, routedPoints, stationLabelLines, trackKey } from "./layout.js";
+import { avoidLabelOverlaps, chainPoints, chainPointsWithMeta, computeParallelOffsets, labelBox, lineChains, octilinearRoute, offsetPolyline, routedPoints, stationLabelLines, trackKey } from "./layout.js";
 
 function twoStations() {
   const m = emptyMap("T");
@@ -131,6 +131,71 @@ describe("station labels", () => {
     const st = { id: "a", name: { en: "" }, position: { x: 0, y: 0 }, kind: "normal" as const, labelAnchor: "N" as const };
     m.stations["a"] = st;
     expect(stationLabelLines(st, m)).toEqual([]);
+  });
+  it("recognizes every Chinese name key for bilingual labels", () => {
+    const keys = ["zh-TW", "zh-Hant", "zh-HK", "zh-MO", "zh", "zh-Hans", "zh-CN", "zh-SG"];
+    for (const key of keys) {
+      const m = emptyMap("T");
+      const st = {
+        id: "a",
+        name: { en: "Central", [key]: "中央" },
+        position: { x: 0, y: 0 },
+        kind: "normal" as const,
+        labelAnchor: "N" as const,
+      };
+      m.stations["a"] = st;
+      const lines = stationLabelLines(st, m, "N", true);
+      expect(lines.map((l) => l.text), key).toEqual(["中央", "Central"]);
+    }
+  });
+  it("skips blank Chinese values when choosing the bilingual label", () => {
+    const m = emptyMap("T");
+    const st = {
+      id: "a",
+      name: { en: "Central", "zh-TW": "   ", "zh-Hant": "中央" },
+      position: { x: 0, y: 0 },
+      kind: "normal" as const,
+      labelAnchor: "N" as const,
+    };
+    expect(stationLabelLines(st, m, "N", true).map((l) => l.text)).toEqual(["中央", "Central"]);
+  });
+});
+
+describe("line chains", () => {
+  it("merges unordered contiguous segments into one chain from both ends", () => {
+    const m = emptyMap("T");
+    for (const id of ["a", "b", "c", "d", "e"]) {
+      m.stations[id] = { id, name: { en: id.toUpperCase() }, position: { x: 0, y: 0 }, kind: "normal", labelAnchor: "N" };
+    }
+    m.lines["l1"] = {
+      id: "l1",
+      name: { en: "L1" },
+      color: "#000000",
+      style: "solid",
+      segments: [
+        { from: "b", to: "c" },
+        { from: "d", to: "e" },
+        { from: "a", to: "b" },
+        { from: "c", to: "d" },
+      ],
+    };
+    expect(lineChains(m, "l1")).toEqual([["a", "b", "c", "d", "e"]]);
+  });
+  it("assigns distinct waypoints to duplicate A<->B segments", () => {
+    const m = twoStations();
+    m.lines["l1"] = {
+      id: "l1",
+      name: { en: "L1" },
+      color: "#000000",
+      style: "solid",
+      segments: [
+        { from: "a", to: "b", waypoints: [{ x: 50, y: 50 }] },
+        { from: "a", to: "b", waypoints: [{ x: 50, y: -50 }] },
+      ],
+    };
+    const geo = chainPointsWithMeta(m, ["a", "b", "a", "b"], "l1");
+    expect(geo.points.filter((p) => p.y === 50)).toHaveLength(1);
+    expect(geo.points.filter((p) => p.y === -50)).toHaveLength(1);
   });
 });
 

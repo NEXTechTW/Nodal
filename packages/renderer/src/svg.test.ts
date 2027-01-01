@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyMap, stationSymbolExtent, validateMap, type StationSymbolLayer } from "@nodal/core";
-import { computeBounds, linePathPoints, stationLabelPos, toSVGString } from "./svg.js";
+import { computeBounds, linePathPoints, printPDF, stationLabelPos, toSVGString } from "./svg.js";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("renderer/svg", () => {
   it("renders an empty map with background and title", () => {
@@ -163,5 +168,122 @@ describe("renderer/svg", () => {
     expect(svg).toContain('class="nd-station" style="animation-delay:560ms"');
     expect(svg).toContain('class="nd-station" style="animation-delay:605ms"');
     expect(toSVGString(m, { animate: true })).toBe(svg);
+  });
+
+  it("escapes malicious station, line, label and style values", () => {
+    const m = emptyMap('"><script>alert(1)</script>');
+    m.style.background = '"><script>alert(2)</script>';
+    m.style.labelColor = '"><script>alert(3)</script>';
+    m.style.fontFamily = '"><script>alert(4)</script>';
+    m.stations['s"><script>alert(5)</script>'] = {
+      id: 's"><script>alert(5)</script>',
+      name: { en: '<script>alert(6)</script> & "q"' },
+      position: { x: 0, y: 0 },
+      kind: "normal",
+      labelAnchor: "N",
+      rotation: 10,
+    };
+    m.lines.l1 = {
+      id: "l1",
+      name: { en: "<script>alert(7)</script>" },
+      color: '"><script>alert(8)</script>',
+      style: "dashed",
+      segments: [],
+    };
+    m.labels.lb = {
+      id: "lb",
+      targetId: "lb",
+      targetKind: "line",
+      text: { en: "<b>label</b>" },
+      position: { x: 20, y: 20 },
+      anchor: "N",
+      style: {
+        fontFamily: '"><script>alert(9)</script>',
+        color: '"><script>alert(10)</script>',
+        backgroundColor: '"><script>alert(11)</script>',
+        borderColor: '"><script>alert(12)</script>',
+        borderWidth: 2,
+        strokeColor: '"><script>alert(13)</script>',
+        strokeWidth: 2,
+        fontStyle: '" onmouseover="alert(1)' as never,
+        textDecoration: '" onmouseover="alert(2)' as never,
+        textTransform: '" onmouseover="alert(3)' as never,
+        textAlign: '" onmouseover="alert(4)' as never,
+      },
+    };
+    const svg = toSVGString(m);
+    expect(svg).not.toMatch(/<script/i);
+    expect(svg).not.toContain('"><script');
+    expect(svg).not.toContain('onmouseover="alert');
+    expect(svg).toContain("&lt;script&gt;");
+    expect(svg).toContain("&lt;b&gt;label&lt;/b&gt;");
+  });
+
+  it("skips malformed labels when computing bounds and rendering", () => {
+    const base = emptyMap("Bounds");
+    base.stations.a = { id: "a", name: { en: "A" }, position: { x: 0, y: 0 }, kind: "normal", labelAnchor: "N" };
+    const withBad = structuredClone(base);
+    withBad.labels.badPos = {
+      id: "badPos", targetId: "badPos", targetKind: "line",
+      text: { en: "far away" }, position: { x: Number.NaN, y: 0 }, anchor: "N",
+    };
+    withBad.labels.badPos2 = {
+      id: "badPos2", targetId: "badPos2", targetKind: "line",
+      text: { en: "far away" }, position: { x: 0, y: Number.POSITIVE_INFINITY }, anchor: "N",
+    };
+    withBad.labels.nullEntry = null as never;
+    expect(computeBounds(withBad)).toEqual(computeBounds(base));
+    expect(() => toSVGString(withBad)).not.toThrow();
+  });
+
+  it("caps generated grid lines for tiny grid steps", () => {
+    const m = emptyMap("Grid");
+    m.style.gridStep = 0.01;
+    const svg = toSVGString(m, { showGrid: true });
+    const lineCount = (svg.match(/<line /g) ?? []).length;
+    expect(lineCount).toBe(1000);
+  });
+
+  it("opens the print view without noopener and keeps the blob URL until print", async () => {
+    vi.useFakeTimers();
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:print");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+    let onLoad: (() => void) | undefined;
+    const opened = {
+      opener: {} as unknown,
+      focus: vi.fn(),
+      print: vi.fn(),
+      addEventListener: vi.fn((event: string, cb: () => void) => {
+        if (event === "load") onLoad = cb;
+      }),
+    };
+    const open = vi.fn(() => opened);
+    vi.stubGlobal("window", { open });
+
+    printPDF(emptyMap('"><script>alert(1)</script>'));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]).toEqual(["blob:print", "_blank"]);
+    expect(opened.opener).toBeNull();
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    const html = await createObjectURL.mock.calls[0]![0].text();
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).toContain("&lt;script&gt;");
+
+    onLoad!();
+    expect(opened.focus).toHaveBeenCalledTimes(1);
+    expect(opened.print).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2000);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:print");
+  });
+
+  it("revokes the print blob URL and reports a blocked popup", () => {
+    const createObjectURL = vi.fn(() => "blob:blocked");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+    vi.stubGlobal("window", { open: vi.fn(() => null) });
+    expect(() => printPDF(emptyMap("T"))).toThrow(/popup/i);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:blocked");
   });
 });

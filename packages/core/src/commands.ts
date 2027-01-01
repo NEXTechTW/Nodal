@@ -318,14 +318,20 @@ export function setLineColorCommand(lineId: string, from: string, to: string): C
   };
 }
 
-export function renameLineCommand(lineId: string, from: Record<string, string>, to: Record<string, string>): Command {
+export function renameLineCommand(
+  lineId: string,
+  from: Record<string, string>,
+  to: Record<string, string>,
+  lang?: string,
+): Command {
   const f = clone(from);
   const t = clone(to);
   return {
     name: "RenameLine",
     label: "Rename line",
     coalesce: true,
-    coalesceKey: `line:${lineId}`,
+    // Keyed by language so editing EN then zh-TW stays two undo steps.
+    coalesceKey: `line:${lineId}:${lang ?? ""}`,
     apply: (map) => {
       const line = map.lines[lineId];
       if (!line) return map;
@@ -524,6 +530,7 @@ export function updateLabelCommand(
   before: MetroMap["labels"][string],
   after: MetroMap["labels"][string],
   label = "Edit text label",
+  lang?: string,
 ): Command {
   const beforeSnap = clone(before);
   const afterSnap = clone(after);
@@ -531,7 +538,8 @@ export function updateLabelCommand(
     name: "UpdateLabel",
     label,
     coalesce: true,
-    coalesceKey: `label:${id}`,
+    // Keyed by language so editing text in two languages stays two undo steps.
+    coalesceKey: `label:${id}:${lang ?? ""}`,
     apply: (map) => ({ ...map, labels: { ...map.labels, [id]: clone(afterSnap) } }),
     revert: (map) => ({ ...map, labels: { ...map.labels, [id]: clone(beforeSnap) } }),
   };

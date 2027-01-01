@@ -107,7 +107,7 @@ describe("importStationSymbolSVG", () => {
     fixture(Array.from({ length: 101 }, () => element("circle", { r: "1" })));
     expect(importFixture).toThrow(/100 layer/);
     fixture([element("path", { d: "M0 0 " + "L1 1 ".repeat(4000) })]);
-    expect(importFixture).toThrow(/20000/);
+    expect(importFixture).toThrow(/10000/);
     fixture([element("rect", { width: "100001", height: "1" })]);
     expect(importFixture).toThrow(/100000/);
     fixture([element("circle", { r: "-1" })]);

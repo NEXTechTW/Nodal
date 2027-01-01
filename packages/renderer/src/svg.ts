@@ -26,9 +26,20 @@ const ANIMATED_STYLE = [
   "@media (prefers-reduced-motion:reduce){.nd-line,.nd-station,.nd-fade{animation:none}}",
 ].join("");
 
-function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function esc(s: unknown): string {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
+
+function finiteOr(value: unknown, fallback: number, min = -Infinity, max = Infinity): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+const FONT_STYLES = new Set(["normal", "italic"]);
+const TEXT_DECORATIONS = new Set(["none", "underline", "line-through"]);
+const TEXT_TRANSFORMS = new Set(["none", "uppercase", "lowercase"]);
+const TEXT_ALIGNS = new Set(["start", "middle", "end"]);
+const MAX_GRID_LINES = 500;
 
 export function linePathPoints(
   map: MetroMap,
@@ -86,18 +97,21 @@ export function computeBounds(map: MetroMap): { x: number; y: number; w: number;
     }
   }
   for (const lb of Object.values(map.labels ?? {})) {
-    const raw = displayName(lb.text, "", map.style.labelLanguage);
+    if (!lb || typeof lb !== "object") continue;
+    const raw = displayName(lb.text ?? {}, "", map.style.labelLanguage);
     if (!raw.trim()) continue;
+    const pos = lb.position;
+    if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) continue;
     const st = lb.style;
-    const fs = st?.fontSize ?? map.style.fontSize;
+    const fs = finiteOr(st?.fontSize, map.style.fontSize, 0.01, 100000);
     const lines = raw.split(/\r?\n/);
     const maxW = Math.max(...lines.map((ln) => estimateTextWidth(ln, fs)));
-    const lh = fs * (st?.lineHeight ?? 1.2);
-    const padX = st?.backgroundColor ? (st.paddingX ?? 8) : 0;
-    const padY = st?.backgroundColor ? (st.paddingY ?? 4) : 0;
+    const lh = fs * finiteOr(st?.lineHeight, 1.2, 0.01, 100);
+    const padX = st?.backgroundColor ? finiteOr(st.paddingX, 8, 0, 100000) : 0;
+    const padY = st?.backgroundColor ? finiteOr(st.paddingY, 4, 0, 100000) : 0;
     const w = maxW / 2 + padX + 8;
     const h = (lines.length * lh) / 2 + padY + 6;
-    pts.push({ x: lb.position.x - w, y: lb.position.y - h }, { x: lb.position.x + w, y: lb.position.y + h });
+    pts.push({ x: pos.x - w, y: pos.y - h }, { x: pos.x + w, y: pos.y + h });
   }
   for (const l of Object.values(map.lines)) {
     for (const seg of l.segments) {
@@ -127,9 +141,9 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
   parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${esc(map.style.background)}"/>`);
 
   if (opts.showGrid) {
-    const step = map.style.gridStep;
-    const cols = Math.ceil(b.w / step) + 1;
-    const rows = Math.ceil(b.h / step) + 1;
+    const step = finiteOr(map.style.gridStep, 40, 0.01, 1000000);
+    const cols = Math.min(MAX_GRID_LINES, Math.max(0, Math.ceil(b.w / step) + 1));
+    const rows = Math.min(MAX_GRID_LINES, Math.max(0, Math.ceil(b.h / step) + 1));
     let grid = `<g stroke="#000" stroke-opacity="0.06" stroke-width="1">`;
     for (let i = 0; i < cols; i++) {
       const x = b.x + i * step;
@@ -149,7 +163,7 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
   // Lines ??one rounded path per continuous chain so bends between
   // segments curve instead of meeting at a sharp point.
   for (const [lineIdx, line] of Object.values(map.lines).entries()) {
-    const w = line.width ?? 10;
+    const w = finiteOr(line.width, 10, 0.01, 1000);
     for (const [chainIdx, chain] of lineChains(map, line.id).entries()) {
       const { points, stationIndices } = chainPointsWithMeta(map, chain, line.id, offsets, { octilinear: true });
       if (points.length < 2) continue;
@@ -186,7 +200,7 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
       const mid = { x: (a.position.x + b.position.x) / 2, y: (a.position.y + b.position.y) / 2 };
       const txt = displayName(tr.label, "", map.style.labelLanguage);
       if (txt) {
-        const fs = Math.round(map.style.fontSize * 0.8);
+        const fs = Math.round(finiteOr(map.style.fontSize, 14, 1, 100000) * 0.8);
         const bw = estimateTextWidth(txt, fs) + 16;
         parts.push(`<rect x="${mid.x - bw / 2}" y="${mid.y - 14}" width="${bw}" height="28" rx="4" fill="#fff" opacity="0.85"${trAnim}/>`);
         parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${fs}" fill="${esc(map.style.labelColor ?? "#000000")}"${trAnim}>${esc(txt)}</text>`);
@@ -204,18 +218,19 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
     if (!a || !b) continue;
     const mid = { x: (a.position.x + b.position.x) / 2, y: (a.position.y + b.position.y) / 2 - 10 };
     const labelAnim = animate ? ` class="nd-fade" style="animation-delay:${500 + lineLabelIdx * 60}ms"` : "";
-    parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${map.style.fontSize - 1}" font-weight="600" fill="${esc(map.style.labelColor ?? "#000000")}" stroke="${esc(map.style.background)}" stroke-width="3" paint-order="stroke"${labelAnim}>${esc(lineName)}</text>`);
+    parts.push(`<text x="${mid.x}" y="${mid.y}" text-anchor="middle" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${finiteOr(map.style.fontSize, 14, 1, 100000) - 1}" font-weight="600" fill="${esc(map.style.labelColor ?? "#000000")}" stroke="${esc(map.style.background)}" stroke-width="3" paint-order="stroke"${labelAnim}>${esc(lineName)}</text>`);
   }
 
   // Stations
   for (const [stationIdx, s] of Object.values(map.stations).entries()) {
-    const r = map.style.stationRadius;
+    const r = finiteOr(map.style.stationRadius, 8, 0.01, 100000);
     const isSel = opts.selectedId === s.id;
     const lineColor = Object.values(map.lines).find((l) =>
       l.segments.some((seg) => seg.from === s.id || seg.to === s.id),
     )?.color;
     const stroke = isSel ? "#0B5FFF" : (lineColor ?? "#111");
-    const rot = s.rotation ? ` transform="rotate(${s.rotation} ${s.position.x} ${s.position.y})"` : "";
+    const rotation = finiteOr(s.rotation, 0);
+    const rot = rotation ? ` transform="rotate(${rotation} ${s.position.x} ${s.position.y})"` : "";
     const symbol = s.symbolId !== undefined && Object.hasOwn(map.stationSymbols ?? {}, s.symbolId)
       ? map.stationSymbols![s.symbolId] : undefined;
     const stationDelay = 560 + stationIdx * 45;
@@ -227,18 +242,18 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
       const haloAnim = animate ? ` class="nd-fade" style="animation-delay:${stationDelay + 120}ms"` : "";
       parts.push(`<circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 5}" fill="#fff"${haloAnim}/>`);
       if (s.kind === "interchange") {
-        marker = `<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="2.5"/><circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 6}" fill="none" stroke="${stroke}" stroke-width="2"/></g>`;
+        marker = `<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${esc(stroke)}" stroke-width="2.5"/><circle cx="${s.position.x}" cy="${s.position.y}" r="${r + 6}" fill="none" stroke="${esc(stroke)}" stroke-width="2"/></g>`;
       } else if (s.kind === "terminus") {
-        marker = `<g data-station="${esc(s.id)}"${rot}><rect x="${s.position.x - r}" y="${s.position.y - r}" width="${r * 2}" height="${r * 2}" rx="2" fill="#fff" stroke="${stroke}" stroke-width="2.5"/></g>`;
+        marker = `<g data-station="${esc(s.id)}"${rot}><rect x="${s.position.x - r}" y="${s.position.y - r}" width="${r * 2}" height="${r * 2}" rx="2" fill="#fff" stroke="${esc(stroke)}" stroke-width="2.5"/></g>`;
       } else {
-        marker = `<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="2.5"/></g>`;
+        marker = `<g data-station="${esc(s.id)}"${rot}><circle cx="${s.position.x}" cy="${s.position.y}" r="${r}" fill="#fff" stroke="${esc(stroke)}" stroke-width="2.5"/></g>`;
       }
     }
     parts.push(animate ? `<g class="nd-station" style="animation-delay:${stationDelay}ms">${marker}</g>` : marker);
     // Labels via the shared layout helper (same lines as the canvas,
     // including stacked bilingual names). The label point rotates around
     // the station with station.rotation, like the canvas group does.
-    const rad = ((s.rotation ?? 0) * Math.PI) / 180;
+    const rad = (rotation * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
     const labelLines = stationLabelLines(s, map, s.labelAnchor, opts.bilingualLabels ?? true);
@@ -251,69 +266,83 @@ export function toSVGString(map: MetroMap, opts: RenderOptions = {}): string {
       const rp = rad === 0
         ? { x: lineText.x, y: lineText.y }
         : { x: s.position.x + dx * cos - dy * sin, y: s.position.y + dx * sin + dy * cos };
-      const labelRot = s.rotation ? ` transform="rotate(${s.rotation} ${rp.x} ${rp.y})"` : "";
-      const ls = map.style.letterSpacing ? ` letter-spacing="${map.style.letterSpacing}"` : "";
-      const fs = map.style.fontStyle && map.style.fontStyle !== "normal" ? ` font-style="${esc(map.style.fontStyle)}"` : "";
-      const fw = ` font-weight="${li === 0 ? (map.style.fontWeight ?? 500) : 400}"`;
+      const labelRot = rotation ? ` transform="rotate(${rotation} ${rp.x} ${rp.y})"` : "";
+      const letterSpacing = finiteOr(map.style.letterSpacing, 0, -1000, 1000);
+      const ls = letterSpacing ? ` letter-spacing="${letterSpacing}"` : "";
+      const fontStyle = typeof map.style.fontStyle === "string" && FONT_STYLES.has(map.style.fontStyle) && map.style.fontStyle !== "normal"
+        ? ` font-style="${esc(map.style.fontStyle)}"` : "";
+      const fontWeight = finiteOr(map.style.fontWeight, 500, 1, 1000);
+      const fw = ` font-weight="${li === 0 ? fontWeight : 400}"`;
       const opacity = li > 0 ? ` opacity="0.75"` : "";
       const labelAnim = animate ? ` class="nd-fade" style="animation-delay:${stationDelay + 180 + li * 40}ms"` : "";
-      parts.push(`<text${labelRot} x="${rp.x}" y="${rp.y}" text-anchor="${lineText.textAnchor}" dominant-baseline="${anchorBaseline(s.labelAnchor)}" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${lineText.fontSize}" fill="${esc(map.style.labelColor ?? "#000000")}"${fs}${fw}${ls}${opacity}${labelAnim}>${esc(name)}</text>`);
+      const lineFontSize = finiteOr(lineText.fontSize, 14, 1, 100000);
+      parts.push(`<text${labelRot} x="${rp.x}" y="${rp.y}" text-anchor="${esc(lineText.textAnchor)}" dominant-baseline="${anchorBaseline(s.labelAnchor)}" font-family="${esc(map.style.fontFamily ?? "Noto Sans, sans-serif")}" font-size="${lineFontSize}" fill="${esc(map.style.labelColor ?? "#000000")}"${fontStyle}${fw}${ls}${opacity}${labelAnim}>${esc(name)}</text>`);
     }
   }
 
   // Standalone labels (Label tool, imported text tags) with rich styling
   for (const [labelIdx, lb] of Object.values(map.labels ?? {}).entries()) {
-    const raw = displayName(lb.text, "", map.style.labelLanguage);
+    if (!lb || typeof lb !== "object") continue;
+    const raw = displayName(lb.text ?? {}, "", map.style.labelLanguage);
     if (!raw.trim()) continue;
+    const position = lb.position;
+    if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) continue;
     const st = lb.style ?? {};
-    const fontSize = st.fontSize ?? map.style.fontSize;
-    const fontFamily = st.fontFamily ?? map.style.fontFamily ?? "Noto Sans, sans-serif";
-    const fontWeight = st.fontWeight ?? map.style.fontWeight ?? 500;
-    const fontStyle = st.fontStyle ?? "normal";
-    const textDecoration = st.textDecoration && st.textDecoration !== "none" ? ` text-decoration="${st.textDecoration}"` : "";
-    const textTransform = st.textTransform ?? "none";
+    const baseFontSize = finiteOr(map.style.fontSize, 14, 0.01, 100000);
+    const fontSize = finiteOr(st.fontSize, baseFontSize, 0.01, 100000);
+    const fontFamily = typeof st.fontFamily === "string"
+      ? st.fontFamily
+      : typeof map.style.fontFamily === "string" ? map.style.fontFamily : "Noto Sans, sans-serif";
+    const fontWeight = finiteOr(st.fontWeight, finiteOr(map.style.fontWeight, 500, 1, 1000), 1, 1000);
+    const fontStyle = typeof st.fontStyle === "string" && FONT_STYLES.has(st.fontStyle) ? st.fontStyle : "normal";
+    const textDecoration = typeof st.textDecoration === "string" && TEXT_DECORATIONS.has(st.textDecoration) && st.textDecoration !== "none"
+      ? ` text-decoration="${st.textDecoration}"` : "";
+    const textTransform = typeof st.textTransform === "string" && TEXT_TRANSFORMS.has(st.textTransform) ? st.textTransform : "none";
     const transformed =
       textTransform === "uppercase" ? raw.toUpperCase() : textTransform === "lowercase" ? raw.toLowerCase() : raw;
     const lines = transformed.split(/\r?\n/);
-    const lineHeight = fontSize * (st.lineHeight ?? 1.2);
+    const lineHeight = fontSize * finiteOr(st.lineHeight, 1.2, 0.01, 100);
     const totalH = lines.length * lineHeight;
-    const textAlign = st.textAlign ?? "middle";
-    const fill = st.color ?? map.style.labelColor ?? "#000000";
-    const opacity = st.opacity ?? 1;
-    const letterSpacing = st.letterSpacing ?? 0;
+    const textAlign = typeof st.textAlign === "string" && TEXT_ALIGNS.has(st.textAlign) ? st.textAlign : "middle";
+    const fill = typeof st.color === "string" ? st.color : map.style.labelColor ?? "#000000";
+    const opacity = finiteOr(st.opacity, 1, 0, 1);
+    const letterSpacing = finiteOr(st.letterSpacing, 0, -1000, 1000);
     const lsAttr = letterSpacing ? ` letter-spacing="${letterSpacing}"` : "";
-    const rot = st.rotation ? ` transform="rotate(${st.rotation} ${lb.position.x} ${lb.position.y})"` : "";
+    const rotation = finiteOr(st.rotation, 0, -360000, 360000);
+    const rot = rotation ? ` transform="rotate(${rotation} ${position.x} ${position.y})"` : "";
     const opacityAttr = opacity < 1 ? ` opacity="${opacity}"` : "";
     const maxW = Math.max(...lines.map((ln) => estimateTextWidth(ln, fontSize) + Math.max(0, ln.length - 1) * letterSpacing));
-    const padX = st.paddingX ?? 8;
-    const padY = st.paddingY ?? 4;
+    const padX = finiteOr(st.paddingX, 8, 0, 100000);
+    const padY = finiteOr(st.paddingY, 4, 0, 100000);
 
     const groupParts: string[] = [];
-    if (st.backgroundColor) {
+    const backgroundColor = typeof st.backgroundColor === "string" ? st.backgroundColor : undefined;
+    if (backgroundColor) {
       const boxW = maxW + padX * 2;
       const boxH = totalH + padY * 2;
       const bx =
-        textAlign === "start" ? lb.position.x - padX : textAlign === "end" ? lb.position.x - maxW - padX : lb.position.x - boxW / 2;
-      const by = lb.position.y - boxH / 2;
-      const bgOp = st.backgroundOpacity !== undefined && st.backgroundOpacity < 1 ? ` fill-opacity="${st.backgroundOpacity}"` : "";
-      const br = st.borderRadius ?? 6;
-      const borderAttr =
-        st.borderColor && (st.borderWidth ?? 0) > 0
-          ? ` stroke="${esc(st.borderColor)}" stroke-width="${st.borderWidth}"`
-          : "";
-      groupParts.push(`<rect x="${bx}" y="${by}" width="${boxW}" height="${boxH}" rx="${br}" fill="${esc(st.backgroundColor)}"${bgOp}${borderAttr}/>`);
+        textAlign === "start" ? position.x - padX : textAlign === "end" ? position.x - maxW - padX : position.x - boxW / 2;
+      const by = position.y - boxH / 2;
+      const backgroundOpacity = finiteOr(st.backgroundOpacity, 1, 0, 1);
+      const bgOp = backgroundOpacity < 1 ? ` fill-opacity="${backgroundOpacity}"` : "";
+      const br = finiteOr(st.borderRadius, 6, 0, 100000);
+      const borderColor = typeof st.borderColor === "string" ? st.borderColor : undefined;
+      const borderWidth = finiteOr(st.borderWidth, 0, 0, 1000);
+      const borderAttr = borderColor && borderWidth > 0
+        ? ` stroke="${esc(borderColor)}" stroke-width="${borderWidth}"` : "";
+      groupParts.push(`<rect x="${bx}" y="${by}" width="${boxW}" height="${boxH}" rx="${br}" fill="${esc(backgroundColor)}"${bgOp}${borderAttr}/>`);
     }
 
-    const strokeAttr =
-      st.strokeColor && (st.strokeWidth ?? 0) > 0
-        ? ` stroke="${esc(st.strokeColor)}" stroke-width="${st.strokeWidth}" stroke-linejoin="round" paint-order="stroke fill"`
-        : "";
-    const firstY = lb.position.y - totalH / 2 + lineHeight / 2;
+    const strokeColor = typeof st.strokeColor === "string" ? st.strokeColor : undefined;
+    const strokeWidth = finiteOr(st.strokeWidth, 0, 0, 1000);
+    const strokeAttr = strokeColor && strokeWidth > 0
+      ? ` stroke="${esc(strokeColor)}" stroke-width="${strokeWidth}" stroke-linejoin="round" paint-order="stroke fill"` : "";
+    const firstY = position.y - totalH / 2 + lineHeight / 2;
     const tspans = lines
-      .map((ln, i) => `<tspan x="${lb.position.x}" y="${firstY + i * lineHeight}">${esc(ln)}</tspan>`)
+      .map((ln, i) => `<tspan x="${position.x}" y="${firstY + i * lineHeight}">${esc(ln)}</tspan>`)
       .join("");
     groupParts.push(
-      `<text text-anchor="${textAlign}" dominant-baseline="central" font-family="${esc(fontFamily)}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${fontStyle}" fill="${esc(fill)}"${textDecoration}${lsAttr}${strokeAttr}>${tspans}</text>`,
+      `<text text-anchor="${esc(textAlign)}" dominant-baseline="central" font-family="${esc(fontFamily)}" font-size="${fontSize}" font-weight="${fontWeight}" font-style="${esc(fontStyle)}" fill="${esc(fill)}"${textDecoration}${lsAttr}${strokeAttr}>${tspans}</text>`,
     );
     const labelAnim = animate ? ` class="nd-fade" style="animation-delay:${760 + labelIdx * 60}ms"` : "";
     parts.push(`<g${rot}${opacityAttr}${labelAnim}>${groupParts.join("")}</g>`);
@@ -391,10 +420,18 @@ export function printPDF(map: MetroMap, opts?: RenderOptions): void {
   const title = map.meta.title || "Map";
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{margin:24px}svg{max-width:100%;height:auto}</style></head><body>${svg}</body></html>`;
   const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-  const w = window.open(url, "_blank", "noopener");
+  // Asking for "noopener" makes window.open() return null even when the tab
+  // opens, which used to be reported as a blocked popup and revoked the URL.
+  // Open normally and sever the opener reference ourselves.
+  const w = window.open(url, "_blank");
   if (!w) {
     URL.revokeObjectURL(url);
     throw new Error("Unable to open print view. Allow popups for Nodal, then export PDF again.");
+  }
+  try {
+    w.opener = null;
+  } catch {
+    /* cross-origin opener restrictions */
   }
   w.addEventListener("load", () => {
     w.focus();

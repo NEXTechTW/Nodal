@@ -66,7 +66,10 @@ interface DragState {
   marqueeStart?: Vec2;
   marqueeAdditive?: boolean;
   baseSelection?: string[];
+  pointerId?: number | null;
 }
+
+const RULER_SIZE = 16;
 
 function emptyDrag(): DragState {
   return {
@@ -589,6 +592,8 @@ export function Canvas() {
     | { kind: "canvas"; x: number; y: number; point: Vec2 };
 
   const [menu, setMenu] = useState<CanvasMenu | null>(null);
+  const menuRef = useRef<CanvasMenu | null>(null);
+  menuRef.current = menu;
 
   const svgRef = useRef<SVGSVGElement>(null);
   const canvasRect = useRef<DOMRect | null>(null);
@@ -613,6 +618,15 @@ export function Canvas() {
   const [shiftDown, setShiftDown] = useState(false);
   const [hoverStation, setHoverStation] = useState<string | null>(null);
   const [cursorScreen, setCursorScreen] = useState<Vec2>({ x: 0, y: 0 });
+
+  const cancelDrag = useCallback(() => {
+    dragRef.current = emptyDrag();
+    setDragStationPos({});
+    setDragLabelPos({});
+    setGuides({ x: null, y: null });
+    setMarqueeRect(null);
+    setConnectPreview(null);
+  }, []);
 
   const stationCount = Object.keys(map.stations).length;
   const selectedStationSet = useMemo(() => new Set(selectedStationIds), [selectedStationIds]);
@@ -795,12 +809,24 @@ export function Canvas() {
   // Global Keyboard Shortcuts (Nodal Standards: V, A, C, H, F, Ctrl+Z, Ctrl+D, Ctrl+', Ctrl+;, etc.)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
+      const target = e.target as HTMLElement | null;
+      if (e.defaultPrevented) return;
+      if (useEditor.getState().shortcutsOpen) return;
+      if (menuRef.current) return;
       if (
-        target.tagName === "INPUT" ||
-        target.tagName === "SELECT" ||
-        target.tagName === "TEXTAREA" ||
-        target.isContentEditable
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      // Space activates focused buttons, links, tabs and menu items. Never
+      // steal it for temporary pan while one of those has focus.
+      if (
+        e.key === " " &&
+        target?.closest?.(`button, a, [role='button'], [role='menuitem'], [role='tab'], summary`)
       ) {
         return;
       }
@@ -908,14 +934,11 @@ export function Canvas() {
         selectLabel(null);
         useEditor.getState().selectLine(null);
         setConnectFrom(null);
+        useEditor.getState().setMeasurePoints(null, null);
         if (useEditor.getState().journeyOpen) useEditor.getState().closeJourney();
         // Cancel everything in flight: a station/connect drag must not
         // continue (or commit on pointer-up) after Escape.
-        dragRef.current = emptyDrag();
-        setDragStationPos({});
-        setConnectPreview(null);
-        setGuides({ x: null, y: null });
-        setMarqueeRect(null);
+        cancelDrag();
       } else if (e.key === " ") {
         setSpaceDown(true);
         e.preventDefault();
@@ -945,7 +968,37 @@ export function Canvas() {
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onBlur);
     };
-  }, [setTool, selectStation, selectLabel, undo, redo, toggleGrid, toggleSnap, toggleRulers, toggleLabels, zoomFit, zoomIn, zoomOut, setShortcutsOpen]);
+  }, [setTool, selectStation, selectLabel, undo, redo, toggleGrid, toggleSnap, toggleRulers, toggleLabels, zoomFit, zoomIn, zoomOut, setShortcutsOpen, cancelDrag]);
+
+  // Leaving the connect tool drops any armed start station.
+  useEffect(() => {
+    if (tool !== "connect") {
+      setConnectFrom(null);
+      setConnectPreview(null);
+    }
+  }, [tool]);
+
+  // A deleted station cannot stay armed as the start of a connection.
+  useEffect(() => {
+    if (connectFrom && !map.stations[connectFrom]) {
+      setConnectFrom(null);
+      setConnectPreview(null);
+    }
+  }, [connectFrom, map.stations]);
+
+  // Losing focus or hiding the window mid-drag must not leave a stuck drag.
+  useEffect(() => {
+    const onBlur = () => cancelDrag();
+    const onVisibility = () => {
+      if (document.hidden) cancelDrag();
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [cancelDrag]);
 
   // Cache the canvas rect so pointer moves do not force a layout read.
   const measureCanvas = useCallback(() => {
@@ -1017,7 +1070,7 @@ export function Canvas() {
     // Measure and Label act on the clicked point itself, even on a station.
     if (tool === "measure" && !effectivePan) {
       const s = useEditor.getState();
-      if (!s.measureFrom) {
+      if (!s.measureFrom || s.measureTo) {
         s.setMeasurePoints(mapPt, null);
       } else {
         s.setMeasurePoints(s.measureFrom, mapPt);
@@ -1030,6 +1083,7 @@ export function Canvas() {
     if (tool === "label" && !effectivePan) {
       const snapped = snapToGrid ? gridSnap(mapPt, map.style.gridStep / 2) : mapPt;
       useEditor.getState().addStandaloneLabel(snapped, "New text");
+      useEditor.getState().setSectionOpen("label-content", true);
       setTool("select");
       setTimeout(() => {
         const ta = document.getElementById("nodal-label-text-input") as HTMLTextAreaElement | null;
@@ -1041,7 +1095,7 @@ export function Canvas() {
       return;
     }
 
-    if (!effectivePan && hit) {
+    if (!effectivePan && hit && (tool === "select" || tool === "connect")) {
       if (tool === "connect") {
         if (!activeLineId) {
           setToast("Add or select a line first.");
@@ -1068,6 +1122,7 @@ export function Canvas() {
           startStationPos: null,
           currentMap: mapPt,
           moved: false,
+          pointerId: e.pointerId,
         };
         return;
       }
@@ -1101,6 +1156,7 @@ export function Canvas() {
         dragIds,
         startPositions,
         currentPositions,
+        pointerId: e.pointerId,
       };
       return;
     }
@@ -1125,6 +1181,7 @@ export function Canvas() {
         marqueeStart: { ...mapPt },
         marqueeAdditive: e.shiftKey,
         baseSelection: useEditor.getState().selectedStationIds,
+        pointerId: e.pointerId,
       };
       return;
     }
@@ -1138,12 +1195,15 @@ export function Canvas() {
       startStationPos: null,
       currentMap: mapPt,
       moved: false,
+      pointerId: e.pointerId,
     };
   };
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const client = { x: e.clientX, y: e.clientY };
     const mapPt = getRectMap(client);
+    const d = dragRef.current;
+    if (d.kind !== "none" && d.pointerId != null && d.pointerId !== e.pointerId) return;
 
     const cursor = { x: Math.round(mapPt.x), y: Math.round(mapPt.y) };
     const previousCursor = useEditor.getState().cursorPos;
@@ -1158,7 +1218,10 @@ export function Canvas() {
     if (showRulers) {
       const rect = canvasRect.current ?? svgRef.current?.getBoundingClientRect();
       if (rect) {
-        const next = { x: client.x - rect.left, y: client.y - rect.top };
+        const next = {
+          x: Math.max(0, client.x - rect.left - RULER_SIZE),
+          y: Math.max(0, client.y - rect.top - RULER_SIZE),
+        };
         setCursorScreen((prev) =>
           prev.x === next.x && prev.y === next.y ? prev : next,
         );
@@ -1171,7 +1234,6 @@ export function Canvas() {
       return prev === next ? prev : next;
     });
 
-    const d = dragRef.current;
     if (d.kind === "pan") {
       const dx = client.x - d.startClient.x;
       const dy = client.y - d.startClient.y;
@@ -1267,6 +1329,7 @@ export function Canvas() {
 
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
     const d = dragRef.current;
+    if (d.kind !== "none" && d.pointerId != null && d.pointerId !== e.pointerId) return;
     const client = { x: e.clientX, y: e.clientY };
     const mapPt = getRectMap(client);
 
@@ -1336,10 +1399,13 @@ export function Canvas() {
       if (tool === "select") selectStation(null);
     }
 
-    dragRef.current = emptyDrag();
-    setConnectPreview(null);
-    setGuides({ x: null, y: null });
-    setMarqueeRect(null);
+    cancelDrag();
+  };
+
+  const onPointerCancel = (e: React.PointerEvent<SVGSVGElement>) => {
+    const d = dragRef.current;
+    if (d.kind !== "none" && d.pointerId != null && d.pointerId !== e.pointerId) return;
+    cancelDrag();
   };
 
   // Wheel zoom must preventDefault, so it cannot be React's passive listener.
@@ -1624,6 +1690,8 @@ export function Canvas() {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onLostPointerCapture={onPointerCancel}
         onContextMenu={(e) => {
           e.preventDefault();
           selectStation(null);
@@ -1638,6 +1706,8 @@ export function Canvas() {
         onPointerLeave={() => {
           setConnectPreview(null);
           setCursorPos(null);
+          setHoverStation(null);
+          setCursorScreen((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }));
         }}
       >
         {/* Background Grid Pattern */}
@@ -1814,19 +1884,19 @@ export function Canvas() {
           {/* Journey start and end rings sit above the station markers */}
           {journeyActive && journeyResult && (
             <g className="journey-endpoints" pointerEvents="none" aria-hidden="true">
-              {map.stations[journeyResult.from] && (
-                <JourneyEndpoint station={map.stations[journeyResult.from]!} radius={map.style.stationRadius} kind="start" />
+              {effectiveMap.stations[journeyResult.from] && (
+                <JourneyEndpoint station={effectiveMap.stations[journeyResult.from]!} radius={map.style.stationRadius} kind="start" />
               )}
-              {map.stations[journeyResult.to] && (
-                <JourneyEndpoint station={map.stations[journeyResult.to]!} radius={map.style.stationRadius} kind="end" />
+              {effectiveMap.stations[journeyResult.to] && (
+                <JourneyEndpoint station={effectiveMap.stations[journeyResult.to]!} radius={map.style.stationRadius} kind="end" />
               )}
             </g>
           )}
 
           {/* Transfer footpaths (dashed) */}
           {Object.values(map.transfers ?? {}).map((tr) => {
-            const a = map.stations[tr.from];
-            const b = map.stations[tr.to];
+            const a = effectiveMap.stations[tr.from];
+            const b = effectiveMap.stations[tr.to];
             if (!a || !b) return null;
             const labelText = showLabels && tr.label ? displayName(tr.label, "", map.style.labelLanguage) : "";
             return (
@@ -1902,7 +1972,7 @@ export function Canvas() {
                 opacity={opacity}
                 style={{ cursor: tool === "pan" || spaceDown ? "grab" : "move" }}
                 onPointerDown={(e) => {
-                  if (e.button !== 0 || tool === "pan" || spaceDown) return;
+                  if (e.button !== 0 || tool !== "select" || spaceDown) return;
                   e.stopPropagation();
                   (e.currentTarget as Element).closest("svg")?.setPointerCapture?.(e.pointerId);
                   selectLabel(lb.id);
@@ -1915,12 +1985,14 @@ export function Canvas() {
                     startStationPos: { ...lb.position },
                     currentMap: { ...lb.position },
                     moved: false,
+                    pointerId: e.pointerId,
                   };
                 }}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
                   selectLabel(lb.id);
                   useEditor.getState().setPropertiesTab("props");
+                  useEditor.getState().setSectionOpen("label-content", true);
                   setTimeout(() => {
                     const ta = document.getElementById("nodal-label-text-input") as HTMLTextAreaElement | null;
                     if (ta) {

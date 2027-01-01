@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyMap } from "@nodal/core";
 import { stationDisplayName, useEditor } from "./useEditor.js";
 
@@ -435,5 +435,144 @@ describe("map names follow the interface language", () => {
     };
     expect(stationDisplayName(map, "a", "zh-Hant")).toBe("龍潭");
     expect(stationDisplayName(map, "a", "en")).toBe("Longtan");
+  });
+});
+
+describe("editor safety and viewport fixes", () => {
+  it("deletes transfers touching a deleted station and restores them on undo", () => {
+    const map = fixture();
+    map.stations["c"] = { id: "c", name: { en: "Gamma" }, position: { x: 120, y: 80 }, kind: "normal", labelAnchor: "N" };
+    map.transfers = {
+      t1: { id: "t1", from: "a", to: "b" },
+      t2: { id: "t2", from: "a", to: "c" },
+    };
+    useEditor.getState().loadMap(map);
+    const s = useEditor.getState();
+    s.selectStation("b");
+    s.deleteSelectedStation();
+    expect(Object.keys(useEditor.getState().map.transfers ?? {})).toEqual(["t2"]);
+    s.undo();
+    expect(useEditor.getState().map.transfers).toEqual(map.transfers);
+  });
+
+  it("clears dangling selected label and journey endpoints after undo", () => {
+    const s = useEditor.getState();
+    const labelId = s.addStandaloneLabel({ x: 10, y: 10 });
+    expect(useEditor.getState().selectedLabelId).toBe(labelId);
+    s.undo();
+    expect(useEditor.getState().selectedLabelId).toBeNull();
+
+    const addedStation = s.addStation({ x: 40, y: 40 });
+    expect(useEditor.getState().selectedStationId).toBe(addedStation);
+    s.planJourneyFrom(addedStation);
+    expect(useEditor.getState().journeyFrom).toBe(addedStation);
+    s.undo();
+    expect(useEditor.getState().journeyFrom).toBeNull();
+
+    const addedTarget = s.addStation({ x: 80, y: 80 });
+    s.planJourneyFrom("a");
+    s.planJourneyTo(addedTarget);
+    expect(useEditor.getState().journeyTo).toBe(addedTarget);
+    s.undo();
+    expect(useEditor.getState().journeyTo).toBeNull();
+  });
+
+  it("ignores connect requests for missing stations", () => {
+    const s = useEditor.getState();
+    s.connectStations("l1", "a", "missing");
+    s.connectStations("l1", "missing", "b");
+    expect(useEditor.getState().map.lines["l1"]!.segments).toEqual([]);
+    expect(useEditor.getState().stack.history()).toHaveLength(0);
+  });
+
+  it("edits only the active language key on a standalone label", () => {
+    const map = fixture();
+    map.style.labelLanguage = "zh-TW";
+    useEditor.getState().loadMap(map);
+    const s = useEditor.getState();
+    const id = s.addStandaloneLabel({ x: 0, y: 0 }, "Original");
+    s.updateLabelText(id, "新文字");
+    expect(useEditor.getState().map.labels[id]!.text["zh-TW"]).toBe("新文字");
+    expect(useEditor.getState().map.labels[id]!.text["en"]).toBe("Original");
+    s.updateLabelText(id, "English", "en");
+    expect(useEditor.getState().map.labels[id]!.text).toMatchObject({ en: "English", "zh-TW": "新文字" });
+  });
+
+  it("rejects invalid station marks without touching the map or history", () => {
+    const s = useEditor.getState();
+    const historyBefore = s.stack.history().length;
+    s.saveStationSymbol({
+      id: "bad",
+      name: "Bad mark",
+      layers: [{
+        id: "layer",
+        type: "rect",
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+        fill: "red",
+        stroke: "#000000",
+        strokeWidth: 1,
+        rotation: 0,
+      }],
+    });
+    expect(useEditor.getState().error).toContain("Invalid station mark");
+    expect(useEditor.getState().map.stationSymbols).toBeUndefined();
+    expect(useEditor.getState().stack.history()).toHaveLength(historyBefore);
+
+    s.saveStationSymbol({
+      id: "good",
+      name: "Good mark",
+      layers: [{
+        id: "layer",
+        type: "rect",
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+        fill: "#ffffff",
+        stroke: "#000000",
+        strokeWidth: 1,
+        rotation: 0,
+      }],
+    });
+    expect(useEditor.getState().map.stationSymbols?.["good"]?.name).toBe("Good mark");
+    s.undo();
+    expect(useEditor.getState().map.stationSymbols?.["good"]).toBeUndefined();
+  });
+
+  it("zooms around the canvas center and centers zoom fit", () => {
+    useEditor.setState({ viewport: { x: 50, y: 20, k: 1 } });
+    useEditor.getState().zoomIn();
+    let vp = useEditor.getState().viewport;
+    expect(vp.k).toBe(1.25);
+    expect(vp.x + 350 * vp.k).toBeCloseTo(400, 6);
+    expect(vp.y + 280 * vp.k).toBeCloseTo(300, 6);
+    useEditor.getState().zoomOut();
+    vp = useEditor.getState().viewport;
+    expect(vp.k).toBe(1);
+    expect(vp.x).toBeCloseTo(50, 6);
+    expect(vp.y).toBeCloseTo(20, 6);
+
+    useEditor.getState().zoomFit();
+    vp = useEditor.getState().viewport;
+    expect(vp.x + 100 * vp.k).toBeCloseTo(400, 6);
+    expect(vp.y).toBeCloseTo(300, 6);
+  });
+
+  it("opens the start window even when a stale hide_startup key is stored", async () => {
+    vi.resetModules();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => (key === "nodal:hide_startup" ? "true" : null),
+      setItem: () => undefined,
+    });
+    try {
+      const mod = await import("./useEditor.js");
+      expect(mod.useEditor.getState().startupOpen).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
   });
 });

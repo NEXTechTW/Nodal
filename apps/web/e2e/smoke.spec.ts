@@ -461,3 +461,155 @@ test("animated SVG export downloads a self-contained motion file", async ({ page
   expect(svg).toContain('class="nd-line"');
   expect(svg).toContain('class="nd-station"');
 });
+
+test("start window and editor fit a 320px viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  const welcome = page.locator(".startup-window");
+  await expect(welcome).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await expect(page.locator(".startup-close")).toBeInViewport();
+  await page.getByRole("listitem").filter({ hasText: "New map" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const banner = page.getByRole("banner");
+  expect(await banner.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(page.getByRole("button", { name: "Help", exact: true })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeInViewport();
+});
+
+test("invalid project upload shows a dismissible error above the start window", async ({ page }) => {
+  await page.goto("/");
+  const startupFile = page.locator('.startup-window input[type="file"]');
+  await startupFile.setInputFiles({
+    name: "broken.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{not json"),
+  });
+  const alert = page.getByRole("alert");
+  await expect(alert).toBeVisible();
+  const dismiss = alert.getByRole("button", { name: "Dismiss" });
+  await expect(dismiss).toBeVisible();
+  await expect(page.locator(".startup-window")).toBeVisible();
+  await dismiss.click();
+  await expect(alert).toHaveCount(0);
+  await expect(page.locator(".startup-window")).toBeVisible();
+});
+
+test("keyboard shortcuts dialog traps focus and blocks editor shortcuts", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  const dock = page.getByRole("navigation", { name: "Tools" });
+  const labelsButton = dock.getByRole("button", { name: /Show labels/ });
+  await expect(labelsButton).toHaveAttribute("aria-pressed", "true");
+  const openButton = dock.getByRole("button", { name: /Keyboard Shortcuts/ });
+  await openButton.focus();
+  await page.keyboard.press("Enter");
+  const modal = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
+  await expect(modal).toBeVisible();
+  const close = modal.getByRole("button", { name: "Close shortcuts" });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(modal.getByRole("button", { name: "Done" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("l");
+  await expect(labelsButton).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  await expect(openButton).toBeFocused();
+});
+
+test("quick swatch creates and colors a line when none is active", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "New map" }).click();
+  await expect(page.locator(".line-item")).toHaveCount(0);
+  const swatch = page.locator(".swatch-palette .swatch-chip").first();
+  await expect(swatch).toHaveAttribute("title", "London Bakerloo (#B36305)");
+  await swatch.click();
+  await expect(page.locator(".line-item")).toHaveCount(1);
+  await expect(page.locator(".line-item .line-name")).toHaveText("London Bakerloo");
+  await expect(page.locator(".line-item .line-swatch")).toHaveCSS("background-color", "rgb(179, 99, 5)");
+});
+
+test("alignment needs two stations, tracking accepts decimals and templates upload by keyboard", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  const station = page.locator('g[data-station="s1"]');
+  const marker = await station.locator(":scope > circle").first().boundingBox();
+  expect(marker).not.toBeNull();
+  await page.mouse.click(marker!.x + marker!.width / 2, marker!.y + marker!.height / 2);
+  await page.locator(".panel-tab").filter({ hasText: "Align" }).click();
+  await expect(page.locator(".align-button-grid").getByRole("button").first()).toBeDisabled();
+  await expect(page.locator(".align-distribute-grid").getByRole("button").first()).toBeDisabled();
+
+  const firstLine = page.locator(".line-item").first();
+  await firstLine.focus();
+  await page.keyboard.press("Enter");
+  await expect(firstLine).toHaveAttribute("aria-expanded", "true");
+
+  await page.locator(".panel-tab").filter({ hasText: "Appearance" }).click();
+  const tracking = page.getByRole("spinbutton", { name: "Tracking", exact: true });
+  await tracking.fill("-1.5");
+  await tracking.press("Enter");
+  await expect(tracking).toHaveValue("-1.5");
+
+  await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('.right-panel input[type="file"]');
+    const holder = window as unknown as { __templateClicks?: number };
+    holder.__templateClicks = 0;
+    input?.addEventListener("click", () => {
+      holder.__templateClicks = (holder.__templateClicks ?? 0) + 1;
+    });
+  });
+  const upload = page.getByRole("button", { name: /Upload template/ });
+  await upload.focus();
+  await expect(upload).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __templateClicks?: number }).__templateClicks))
+    .toBe(1);
+  const templateFile = page.locator('.right-panel input[type="file"]');
+  await templateFile.setInputFiles({
+    name: "print.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ name: "Print", style: { background: "#FAFAFA", fontSize: 18 } })),
+  });
+  await expect(page.locator('input[type="text"][aria-label="Background"]')).toHaveValue("#FAFAFA");
+});
+
+test("label text edits the active language and background keeps the text color", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("listitem").filter({ hasText: "Open sample" }).click();
+  const primary = page.getByRole("combobox", { name: "Primary Language", exact: true });
+  await page.locator(".panel-tab").filter({ hasText: "Appearance" }).click();
+  await primary.selectOption("zh-TW");
+
+  await page.keyboard.press("t");
+  const canvas = page.getByRole("application", { name: /Transit map canvas/ });
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + 160, box!.y + 200);
+  const textarea = page.locator("#nodal-label-text-input");
+  await expect(textarea).toBeVisible();
+  await textarea.fill("備註");
+
+  await page.locator(".panel-tab").filter({ hasText: "Appearance" }).click();
+  await primary.selectOption("en");
+  await page.locator(".panel-tab").filter({ hasText: "Properties" }).click();
+  await expect(textarea).toHaveValue("New text");
+  await page.locator(".panel-tab").filter({ hasText: "Appearance" }).click();
+  await primary.selectOption("zh-TW");
+  await page.locator(".panel-tab").filter({ hasText: "Properties" }).click();
+  await expect(textarea).toHaveValue("備註");
+
+  const textColor = page.locator('input[type="text"][aria-label="Text color"]');
+  await textColor.fill("#123456");
+  await textColor.press("Enter");
+  const canvasLabel = page.locator("svg.canvas-svg text").filter({ hasText: "備註" });
+  await expect(canvasLabel).toHaveAttribute("fill", "#123456");
+  await page.locator(".panel-section-header").filter({ hasText: "Background Box" }).click();
+  await page.getByLabel("Enable background pill / box").check();
+  await expect(textColor).toHaveValue("#123456");
+  await expect(canvasLabel).toHaveAttribute("fill", "#123456");
+});

@@ -14,13 +14,84 @@ export interface ValidationIssue {
 const ANCHORS = new Set(["N","NE","E","SE","S","SW","W","NW"]);
 const STATION_KINDS = new Set(["normal","interchange","terminus"]);
 const LINE_STYLES = new Set(["solid","dashed","double"]);
+const FONT_STYLES = new Set(["normal","italic"]);
+const TEXT_DECORATIONS = new Set(["none","underline","line-through"]);
+const TEXT_TRANSFORMS = new Set(["none","uppercase","lowercase"]);
+const TEXT_ALIGNS = new Set(["start","middle","end"]);
 const HEX_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const finiteNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+type IssuePush = (path: string, message: string) => void;
+
+function validateStringMap(value: unknown, path: string, push: IssuePush): void {
+  if (!isObj(value)) {
+    push(path, "must be an object");
+    return;
+  }
+  if (Object.values(value).some((v) => typeof v !== "string")) {
+    push(path, "values must be strings");
+  }
+}
+
+function validateLabelStyle(value: unknown, path: string, push: IssuePush): void {
+  if (!isObj(value)) {
+    push(path, "must be an object");
+    return;
+  }
+  for (const key of ["color", "backgroundColor", "borderColor", "strokeColor"] as const) {
+    const color = value[key];
+    if (color !== undefined && (typeof color !== "string" || !HEX_RE.test(color))) {
+      push(`${path}.${key}`, "must be a hex color");
+    }
+  }
+  for (const key of ["fontSize", "lineHeight"] as const) {
+    const n = value[key];
+    if (n !== undefined && (!finiteNum(n) || n <= 0)) {
+      push(`${path}.${key}`, "must be a finite number > 0");
+    }
+  }
+  for (const key of ["paddingX", "paddingY", "borderRadius", "borderWidth", "strokeWidth"] as const) {
+    const n = value[key];
+    if (n !== undefined && (!finiteNum(n) || n < 0)) {
+      push(`${path}.${key}`, "must be a finite number >= 0");
+    }
+  }
+  for (const key of ["opacity", "backgroundOpacity"] as const) {
+    const n = value[key];
+    if (n !== undefined && (!finiteNum(n) || n < 0 || n > 1)) {
+      push(`${path}.${key}`, "must be a finite number from 0 to 1");
+    }
+  }
+  for (const key of ["letterSpacing", "rotation"] as const) {
+    const n = value[key];
+    if (n !== undefined && !finiteNum(n)) push(`${path}.${key}`, "must be a finite number");
+  }
+  if (value.fontWeight !== undefined && (!finiteNum(value.fontWeight) || value.fontWeight < 1 || value.fontWeight > 1000)) {
+    push(`${path}.fontWeight`, "must be a finite number from 1 to 1000");
+  }
+  if (value.fontFamily !== undefined && typeof value.fontFamily !== "string") {
+    push(`${path}.fontFamily`, "must be a string");
+  }
+  if (value.fontStyle !== undefined && (typeof value.fontStyle !== "string" || !FONT_STYLES.has(value.fontStyle))) {
+    push(`${path}.fontStyle`, "must be normal or italic");
+  }
+  if (value.textDecoration !== undefined && (typeof value.textDecoration !== "string" || !TEXT_DECORATIONS.has(value.textDecoration))) {
+    push(`${path}.textDecoration`, "must be none, underline, or line-through");
+  }
+  if (value.textTransform !== undefined && (typeof value.textTransform !== "string" || !TEXT_TRANSFORMS.has(value.textTransform))) {
+    push(`${path}.textTransform`, "must be none, uppercase, or lowercase");
+  }
+  if (value.textAlign !== undefined && (typeof value.textAlign !== "string" || !TEXT_ALIGNS.has(value.textAlign))) {
+    push(`${path}.textAlign`, "must be start, middle, or end");
+  }
+}
 
 export function validateMap(value: unknown): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const push = (path: string, message: string) => issues.push({ path, message });
-  const isObj = (v: unknown): v is Record<string, unknown> =>
-    typeof v === "object" && v !== null && !Array.isArray(v);
 
   if (!isObj(value)) {
     push("$", "Root must be an object");
@@ -52,11 +123,11 @@ export function validateMap(value: unknown): ValidationIssue[] {
   if (typeof style.background !== "string" || !HEX_RE.test(style.background)) {
     push("$.style.background", "must be a hex color");
   }
-  if (typeof style.gridStep !== "number" || !(style.gridStep > 0)) {
-    push("$.style.gridStep", "must be a number > 0");
+  if (!finiteNum(style.gridStep) || style.gridStep <= 0) {
+    push("$.style.gridStep", "must be a finite number > 0");
   }
-  if (typeof style.cornerRadius !== "number" || !Number.isFinite(style.cornerRadius) || style.cornerRadius < 0) {
-    push("$.style.cornerRadius", "must be a number >= 0");
+  if (!finiteNum(style.cornerRadius) || style.cornerRadius < 0) {
+    push("$.style.cornerRadius", "must be a finite number >= 0");
   }
   // snap45 is deprecated and ignored; validate only when present.
   if (style.snap45 !== undefined && typeof style.snap45 !== "boolean") push("$.style.snap45", "must be boolean");
@@ -64,11 +135,27 @@ export function validateMap(value: unknown): ValidationIssue[] {
   if (style.labelColor !== undefined && (typeof style.labelColor !== "string" || !HEX_RE.test(style.labelColor))) {
     push("$.style.labelColor", "must be a hex color");
   }
-  if (typeof style.fontSize !== "number" || !(style.fontSize > 0)) push("$.style.fontSize", "must be number > 0");
-  if (typeof style.stationRadius !== "number" || !(style.stationRadius > 0)) push("$.style.stationRadius", "must be number > 0");
+  if (!finiteNum(style.fontSize) || style.fontSize <= 0) push("$.style.fontSize", "must be a finite number > 0");
+  if (!finiteNum(style.stationRadius) || style.stationRadius <= 0) {
+    push("$.style.stationRadius", "must be a finite number > 0");
+  }
+  if (style.fontFamily !== undefined && typeof style.fontFamily !== "string") {
+    push("$.style.fontFamily", "must be a string");
+  }
+  if (style.fontWeight !== undefined && (!finiteNum(style.fontWeight) || style.fontWeight < 1 || style.fontWeight > 1000)) {
+    push("$.style.fontWeight", "must be a finite number from 1 to 1000");
+  }
+  if (style.fontStyle !== undefined && (typeof style.fontStyle !== "string" || !FONT_STYLES.has(style.fontStyle))) {
+    push("$.style.fontStyle", "must be normal or italic");
+  }
+  if (style.textTransform !== undefined && (typeof style.textTransform !== "string" || !TEXT_TRANSFORMS.has(style.textTransform))) {
+    push("$.style.textTransform", "must be none, uppercase, or lowercase");
+  }
+  if (style.letterSpacing !== undefined && !finiteNum(style.letterSpacing)) {
+    push("$.style.letterSpacing", "must be a finite number");
+  }
 
   const stations = isObj(value.stations) ? value.stations : {};
-  const finiteNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   for (const [id, raw] of Object.entries(stations)) {
     if (!isObj(raw)) { push(`$.stations.${id}`, "must be object"); continue; }
     if (raw.id !== id) push(`$.stations.${id}.id`, "must match the station dictionary key");
@@ -117,6 +204,7 @@ export function validateMap(value: unknown): ValidationIssue[] {
     else if (Object.values(raw.name).some((v) => typeof v !== "string")) {
       push(`$.lines.${id}.name`, "name values must be strings");
     }
+
     const segs = raw.segments;
     if (!Array.isArray(segs)) { push(`$.lines.${id}.segments`, "must be array"); continue; }
     for (const [i, s] of segs.entries()) {
@@ -125,8 +213,8 @@ export function validateMap(value: unknown): ValidationIssue[] {
         push(`$.lines.${id}.segments[${i}]`, "from/to must be station IDs");
         continue;
       }
-      if (!(s.from in stations)) push(`$.lines.${id}.segments[${i}].from`, `unknown station ${String(s.from)}`);
-      if (!(s.to in stations)) push(`$.lines.${id}.segments[${i}].to`, `unknown station ${String(s.to)}`);
+      if (!Object.hasOwn(stations, s.from)) push(`$.lines.${id}.segments[${i}].from`, `unknown station ${String(s.from)}`);
+      if (!Object.hasOwn(stations, s.to)) push(`$.lines.${id}.segments[${i}].to`, `unknown station ${String(s.to)}`);
       if (s.from === s.to) push(`$.lines.${id}.segments[${i}]`, "segment endpoints must differ");
       if (s.waypoints !== undefined) {
         if (!Array.isArray(s.waypoints)) {
@@ -141,6 +229,37 @@ export function validateMap(value: unknown): ValidationIssue[] {
         }
       }
     }
+  }
+
+  const labels = isObj(value.labels) ? value.labels : {};
+  for (const [id, raw] of Object.entries(labels)) {
+    const path = `$.labels.${id}`;
+    if (!isObj(raw)) { push(path, "must be an object"); continue; }
+    if (raw.id !== id) push(`${path}.id`, "must match the label dictionary key");
+    if (typeof raw.targetId !== "string" || !raw.targetId) push(`${path}.targetId`, "must be a nonempty string");
+    if (raw.targetKind !== "station" && raw.targetKind !== "line") push(`${path}.targetKind`, "must be station or line");
+    validateStringMap(raw.text, `${path}.text`, push);
+    const pos = raw.position;
+    if (!isObj(pos) || !finiteNum(pos.x) || !finiteNum(pos.y)) {
+      push(`${path}.position`, "position.x/y must be finite numbers");
+    }
+    if (typeof raw.anchor !== "string" || !ANCHORS.has(raw.anchor)) push(`${path}.anchor`, "unknown anchor");
+    if (raw.style !== undefined) validateLabelStyle(raw.style, `${path}.style`, push);
+  }
+
+  const transfers = isObj(value.transfers) ? value.transfers : {};
+  for (const [id, raw] of Object.entries(transfers)) {
+    const path = `$.transfers.${id}`;
+    if (!isObj(raw)) { push(path, "must be an object"); continue; }
+    if (raw.id !== id) push(`${path}.id`, "must match the transfer dictionary key");
+    if (typeof raw.from !== "string" || !Object.hasOwn(stations, raw.from)) {
+      push(`${path}.from`, `unknown station ${String(raw.from)}`);
+    }
+    if (typeof raw.to !== "string" || !Object.hasOwn(stations, raw.to)) {
+      push(`${path}.to`, `unknown station ${String(raw.to)}`);
+    }
+    if (typeof raw.from === "string" && raw.from === raw.to) push(path, "transfer endpoints must differ");
+    if (raw.label !== undefined) validateStringMap(raw.label, `${path}.label`, push);
   }
 
   return issues;

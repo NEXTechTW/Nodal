@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CommandStack,
   moveStationCommand,
+  renameLineCommand,
   renameStationCommand,
   replaceMapCommand,
   setLineColorCommand,
@@ -13,6 +14,7 @@ import {
   setStationAnchorCommand,
   setStationLabelOffsetCommand,
   setStationRotationCommand,
+  updateLabelCommand,
 } from "./commands.js";
 import { emptyMap } from "./types.js";
 
@@ -172,5 +174,51 @@ describe("map style / line width commands", () => {
     expect(stack.current.stations["a"]!.labelAnchor).toBe("SE");
     stack.undo();
     expect(stack.current.stations["a"]!.labelAnchor).toBe("N");
+  });
+
+  it("line renames in different languages stay separate undo steps while typing coalesces", () => {
+    const stack = new CommandStack(fixture());
+    stack.dispatch(renameLineCommand("l1", { en: "L1" }, { en: "L" }, "en"));
+    stack.dispatch(renameLineCommand("l1", { en: "L" }, { en: "Line" }, "en"));
+    expect(stack.history()).toHaveLength(1);
+    expect(stack.current.lines["l1"]!.name).toEqual({ en: "Line" });
+    stack.dispatch(renameLineCommand("l1", { en: "Line" }, { en: "Line", "zh-TW": "一號線" }, "zh-TW"));
+    expect(stack.history()).toHaveLength(2);
+    expect(stack.current.lines["l1"]!.name["zh-TW"]).toBe("一號線");
+    stack.undo();
+    expect(stack.current.lines["l1"]!.name).toEqual({ en: "Line" });
+    stack.undo();
+    expect(stack.current.lines["l1"]!.name).toEqual({ en: "L1" });
+    expect(stack.canUndo).toBe(false);
+    stack.redo();
+    expect(stack.current.lines["l1"]!.name).toEqual({ en: "Line" });
+  });
+
+  it("label edits in different languages stay separate undo steps while typing coalesces", () => {
+    const m = fixture();
+    m.labels["lb"] = {
+      id: "lb",
+      targetId: "lb",
+      targetKind: "line",
+      text: { en: "Depot" },
+      position: { x: 20, y: 30 },
+      anchor: "N",
+    };
+    const stack = new CommandStack(m);
+    const before = stack.current.labels["lb"]!;
+    const afterEn = { ...before, text: { en: "Depot 2" } };
+    stack.dispatch(updateLabelCommand("lb", before, afterEn, "Edit text", "en"));
+    const afterEn2 = { ...afterEn, text: { en: "Depot 22" } };
+    stack.dispatch(updateLabelCommand("lb", afterEn, afterEn2, "Edit text", "en"));
+    expect(stack.history()).toHaveLength(1);
+    expect(stack.current.labels["lb"]!.text).toEqual({ en: "Depot 22" });
+    const afterZh = { ...afterEn2, text: { en: "Depot 22", "zh-TW": "車廠" } };
+    stack.dispatch(updateLabelCommand("lb", afterEn2, afterZh, "Edit text", "zh-TW"));
+    expect(stack.history()).toHaveLength(2);
+    expect(stack.current.labels["lb"]!.text["zh-TW"]).toBe("車廠");
+    stack.undo();
+    expect(stack.current.labels["lb"]!.text).toEqual({ en: "Depot 22" });
+    stack.undo();
+    expect(stack.current.labels["lb"]!.text).toEqual({ en: "Depot" });
   });
 });

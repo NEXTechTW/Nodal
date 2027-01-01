@@ -45,7 +45,9 @@ import {
   type StationKind,
   type StationMove,
   type StationSymbol,
+  type TransferLink,
   type Vec2,
+  validateStationSymbol,
 } from "@nodal/core";
 
 export type Tool = "select" | "add-station" | "connect" | "pan" | "measure" | "label";
@@ -347,13 +349,9 @@ export const useEditor = create<EditorState>((set, get) => {
     toast: null,
     error: null,
     lastActionLabel: null,
-    startupOpen: (() => {
-      try {
-        return localStorage.getItem("nodal:hide_startup") !== "true";
-      } catch {
-        return true;
-      }
-    })(),
+    // The project hub opens every launch; the old hide-on-startup preference
+    // has no control anymore, so a stale storage key must not suppress it.
+    startupOpen: true,
 
     showGrid: getStoredBool("nodal:show_grid", true),
     snapToGrid: getStoredBool("nodal:snap_to_grid", true),
@@ -519,9 +517,9 @@ export const useEditor = create<EditorState>((set, get) => {
       const key = lang ?? get().map.style.labelLanguage ?? "en";
       const next: Label = {
         ...cur,
-        text: { ...cur.text, [key]: text, en: text },
+        text: { ...cur.text, [key]: text },
       };
-      dispatch(updateLabelCommand(id, cur, next, "Edit text"));
+      dispatch(updateLabelCommand(id, cur, next, "Edit text", key));
     },
     updateLabelStyle: (id, patch) => {
       const cur = get().map.labels[id];
@@ -776,14 +774,8 @@ export const useEditor = create<EditorState>((set, get) => {
       set({ toast: `Generated English: "${translated}"` });
     },
 
-    zoomIn: () => {
-      const vp = get().viewport;
-      set({ viewport: { ...vp, k: Math.min(5, Math.round(vp.k * 1.25 * 100) / 100) } });
-    },
-    zoomOut: () => {
-      const vp = get().viewport;
-      set({ viewport: { ...vp, k: Math.max(0.15, Math.round(vp.k * 0.8 * 100) / 100) } });
-    },
+    zoomIn: () => zoomAtCenter(1.25),
+    zoomOut: () => zoomAtCenter(0.8),
     zoomFit: () => {
       const { map } = get();
       const stations = Object.values(map.stations);
@@ -803,13 +795,12 @@ export const useEditor = create<EditorState>((set, get) => {
       const h = Math.max(300, maxY - minY + pad * 2);
       const cx = (minX + maxX) / 2;
       const cy = (minY + maxY) / 2;
-      const vw = window.innerWidth - 560; // account for dock & panels
-      const vh = window.innerHeight - 100;
+      const { width: vw, height: vh } = canvasViewportSize();
       const k = Math.min(2, Math.max(0.25, Math.min(vw / w, vh / h)));
       set({
         viewport: {
           k,
-          x: (vw / 2) - cx * k + 40,
+          x: (vw / 2) - cx * k,
           y: (vh / 2) - cy * k,
         },
       });
@@ -975,6 +966,12 @@ export const useEditor = create<EditorState>((set, get) => {
       }
       const stationSnapshots: Record<string, import("@nodal/core").Station> = {};
       for (const id of ids) stationSnapshots[id] = structuredClone(map.stations[id]!);
+      const removedTransfers: Record<string, TransferLink> = {};
+      for (const [transferId, transfer] of Object.entries(map.transfers ?? {})) {
+        if (idSet.has(transfer.from) || idSet.has(transfer.to)) {
+          removedTransfers[transferId] = structuredClone(transfer);
+        }
+      }
       const many = ids.length > 1;
       const cmd: import("@nodal/core").Command = {
         name: "DeleteStation",
@@ -988,7 +985,11 @@ export const useEditor = create<EditorState>((set, get) => {
               { ...l, segments: l.segments.filter((s) => !idSet.has(s.from) && !idSet.has(s.to)) },
             ]),
           ) as MetroMap["lines"];
-          return { ...m, stations, lines };
+          if (!m.transfers) return { ...m, stations, lines };
+          const transfers = Object.fromEntries(
+            Object.entries(m.transfers).filter(([, tr]) => !idSet.has(tr.from) && !idSet.has(tr.to)),
+          );
+          return { ...m, stations, lines, transfers };
         },
         revert: (m: MetroMap) => {
           const stations = { ...m.stations };
@@ -1004,7 +1005,13 @@ export const useEditor = create<EditorState>((set, get) => {
             }
             lines[lineId] = { ...line, segments };
           }
-          return { ...m, stations, lines };
+          const transfers = { ...(m.transfers ?? {}), ...structuredClone(removedTransfers) };
+          return {
+            ...m,
+            stations,
+            lines,
+            ...(m.transfers !== undefined || Object.keys(removedTransfers).length > 0 ? { transfers } : {}),
+          };
         },
       };
       const next = state.stack.dispatch(cmd);
@@ -1057,6 +1064,12 @@ export const useEditor = create<EditorState>((set, get) => {
       set({ map: state.stack.dispatch(cmd), lastActionLabel: cmd.label });
     },
     saveStationSymbol: (symbol, stationId) => {
+      const issues = validateStationSymbol(symbol);
+      if (issues.length > 0) {
+        const first = issues[0]!;
+        set({ error: `Invalid station mark: ${first.path}: ${first.message}` });
+        return;
+      }
       const state = get();
       const before = state.map;
       const saved = structuredClone(symbol);
@@ -1123,7 +1136,7 @@ export const useEditor = create<EditorState>((set, get) => {
     renameLine: (id, name, lang = "en") => {
       const l = get().map.lines[id];
       if (!l || l.name[lang] === name) return;
-      const cmd = renameLineCommand(id, { ...l.name }, { ...l.name, [lang]: name });
+      const cmd = renameLineCommand(id, { ...l.name }, { ...l.name, [lang]: name }, lang);
       const map = get().stack.dispatch(cmd);
       set({ map, lastActionLabel: cmd.label });
     },
@@ -1222,7 +1235,9 @@ export const useEditor = create<EditorState>((set, get) => {
     },
     connectStations: (lineId, from, to) => {
       if (from === to) return;
-      const line = get().map.lines[lineId];
+      const current = get().map;
+      if (!current.stations[from] || !current.stations[to]) return;
+      const line = current.lines[lineId];
       if (!line) {
         // Dangling active line (e.g. after undoing its creation): refuse
         // instead of recording a phantom command against a missing line.
@@ -1266,6 +1281,9 @@ export const useEditor = create<EditorState>((set, get) => {
         selectedStationId,
         selectedLineId: s.selectedLineId && map.lines[s.selectedLineId] ? s.selectedLineId : null,
         activeLineId: s.activeLineId && map.lines[s.activeLineId] ? s.activeLineId : null,
+        selectedLabelId: s.selectedLabelId && map.labels[s.selectedLabelId] ? s.selectedLabelId : null,
+        journeyFrom: s.journeyFrom && map.stations[s.journeyFrom] ? s.journeyFrom : null,
+        journeyTo: s.journeyTo && map.stations[s.journeyTo] ? s.journeyTo : null,
       });
     },
     redo: () => {
@@ -1284,6 +1302,9 @@ export const useEditor = create<EditorState>((set, get) => {
         selectedStationId,
         selectedLineId: s.selectedLineId && map.lines[s.selectedLineId] ? s.selectedLineId : null,
         activeLineId: s.activeLineId && map.lines[s.activeLineId] ? s.activeLineId : null,
+        selectedLabelId: s.selectedLabelId && map.labels[s.selectedLabelId] ? s.selectedLabelId : null,
+        journeyFrom: s.journeyFrom && map.stations[s.journeyFrom] ? s.journeyFrom : null,
+        journeyTo: s.journeyTo && map.stations[s.journeyTo] ? s.journeyTo : null,
       });
     },
     loadMap: (map) => {
@@ -1341,6 +1362,21 @@ export function stationDisplayName(
 ): string {
   const s = map.stations[id];
   return s ? displayName(s.name, fallback, lang) : id;
+}
+
+/** Zoom around the visible canvas centre so keyboard zoom does not pan content away. */
+function zoomAtCenter(factor: number): void {
+  const vp = useEditor.getState().viewport;
+  const k = Math.min(5, Math.max(0.15, Math.round(vp.k * factor * 100) / 100));
+  if (k === vp.k) return;
+  const { width, height } = canvasViewportSize();
+  const cx = width / 2;
+  const cy = height / 2;
+  const mapX = (cx - vp.x) / vp.k;
+  const mapY = (cy - vp.y) / vp.k;
+  useEditor.setState({
+    viewport: { k, x: cx - mapX * k, y: cy - mapY * k },
+  });
 }
 
 /** Screen size of the canvas area, used by focus helpers. */

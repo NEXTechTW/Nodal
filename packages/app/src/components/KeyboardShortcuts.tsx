@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { t } from "../i18n.js";
 import { useEditor } from "../store/useEditor.js";
 import { CloseIcon, KeyboardIcon } from "./Icons.js";
@@ -8,17 +8,52 @@ export function KeyboardShortcuts() {
   const setShortcutsOpen = useEditor((s) => s.setShortcutsOpen);
   const uiLang = useEditor((s) => s.uiLang);
   const tr = (k: string) => t(uiLang, k);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!shortcutsOpen) return;
+    const previous = document.activeElement as HTMLElement | null;
+    closeButtonRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         setShortcutsOpen(false);
+        return;
       }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const panel = panelRef.current;
+        const focusables = panel
+          ? Array.from(
+              panel.querySelectorAll<HTMLElement>(
+                'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+              ),
+            )
+          : [];
+        if (focusables.length === 0) return;
+        const index = focusables.indexOf(document.activeElement as HTMLElement);
+        const direction = e.shiftKey ? -1 : 1;
+        const next =
+          index < 0
+            ? e.shiftKey
+              ? focusables.length - 1
+              : 0
+            : (index + direction + focusables.length) % focusables.length;
+        focusables[next]!.focus();
+        return;
+      }
+      // The modal owns the keyboard while open so editor shortcuts do not
+      // fire behind it. Default button activation still works.
+      e.stopPropagation();
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      if (previous && previous.isConnected) previous.focus();
+      else document.querySelector<SVGSVGElement>(".canvas-svg")?.focus();
+    };
   }, [shortcutsOpen, setShortcutsOpen]);
 
   if (!shortcutsOpen) return null;
@@ -59,7 +94,7 @@ export function KeyboardShortcuts() {
       aria-label={tr("KeyboardShortcutsTitle")}
       onClick={() => setShortcutsOpen(false)}
     >
-      <div className="kbd-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="kbd-panel" ref={panelRef} onClick={(e) => e.stopPropagation()}>
         <div className="kbd-head">
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <KeyboardIcon />
@@ -67,6 +102,7 @@ export function KeyboardShortcuts() {
           </div>
           <button
             type="button"
+            ref={closeButtonRef}
             className="btn btn-tool icon-btn"
             onClick={() => setShortcutsOpen(false)}
             aria-label={tr("CloseShortcuts")}

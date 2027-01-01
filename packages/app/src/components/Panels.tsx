@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Children, cloneElement, isValidElement, useMemo, useRef, useState } from "react";
 import {
   analyzeNetwork,
   displayName,
@@ -111,12 +111,76 @@ function NumberField({
   );
 }
 
-const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const HEX_COLOR_RE = /^#([0-9a-fA-F]{6})$/;
+const SHORT_HEX_COLOR_RE = /^#([0-9a-fA-F]{3})$/;
+
+/**
+ * Normalize a user-entered hex color to the six-digit form native color
+ * inputs support. Returns null for anything else (including alpha hex), so
+ * the value committed always matches what the color picker can show.
+ */
+function normalizeHexColor(input: string): string | null {
+  const value = input.trim();
+  if (HEX_COLOR_RE.test(value)) return value.toUpperCase();
+  if (SHORT_HEX_COLOR_RE.test(value)) {
+    return `#${value.charAt(1)}${value.charAt(1)}${value.charAt(2)}${value.charAt(2)}${value.charAt(3)}${value.charAt(3)}`.toUpperCase();
+  }
+  return null;
+}
+
+/** Best-effort six-digit color for an `<input type="color">` value. */
+function pickerColor(value: string): string {
+  const normalized = normalizeHexColor(value);
+  if (normalized) return normalized;
+  const trimmed = value.trim();
+  if (/^#[0-9a-fA-F]{8}$/.test(trimmed)) return `#${trimmed.slice(1, 7)}`.toUpperCase();
+  return "#000000";
+}
+
+const FONT_OPTIONS: { value: string; label: string }[] = [
+  { value: "Anton, sans-serif", label: "Anton" },
+  { value: "Archivo, sans-serif", label: "Archivo" },
+  { value: "Barlow, sans-serif", label: "Barlow" },
+  { value: "'Bebas Neue', sans-serif", label: "Bebas Neue" },
+  { value: "'Fira Sans', sans-serif", label: "Fira Sans" },
+  { value: "'IBM Plex Sans', sans-serif", label: "IBM Plex Sans" },
+  { value: "'IBM Plex Mono', monospace", label: "IBM Plex Mono" },
+  { value: "Inter, system-ui, sans-serif", label: "Inter" },
+  { value: "'JetBrains Mono', monospace", label: "JetBrains Mono" },
+  { value: "Karla, sans-serif", label: "Karla" },
+  { value: "Lato, sans-serif", label: "Lato" },
+  { value: "Manrope, sans-serif", label: "Manrope" },
+  { value: "Merriweather, serif", label: "Merriweather" },
+  { value: "Montserrat, sans-serif", label: "Montserrat" },
+  { value: "Mulish, sans-serif", label: "Mulish" },
+  { value: "Noto Sans, sans-serif", label: "Noto Sans" },
+  { value: "'Noto Sans JP', sans-serif", label: "Noto Sans JP" },
+  { value: "'Noto Sans SC', sans-serif", label: "Noto Sans SC" },
+  { value: "'Noto Sans TC', 'Noto Sans', sans-serif", label: "Noto Sans TC" },
+  { value: "'Noto Serif SC', serif", label: "Noto Serif SC" },
+  { value: "Nunito, sans-serif", label: "Nunito" },
+  { value: "'Open Sans', sans-serif", label: "Open Sans" },
+  { value: "Oswald, sans-serif", label: "Oswald" },
+  { value: "'Playfair Display', serif", label: "Playfair Display" },
+  { value: "'Plus Jakarta Sans', sans-serif", label: "Plus Jakarta Sans" },
+  { value: "Poppins, sans-serif", label: "Poppins" },
+  { value: "'Public Sans', sans-serif", label: "Public Sans" },
+  { value: "Quicksand, sans-serif", label: "Quicksand" },
+  { value: "Raleway, sans-serif", label: "Raleway" },
+  { value: "Roboto, sans-serif", label: "Roboto" },
+  { value: "Rubik, sans-serif", label: "Rubik" },
+  { value: "'Source Sans 3', sans-serif", label: "Source Sans 3" },
+  { value: "'Space Grotesk', sans-serif", label: "Space Grotesk" },
+  { value: "Ubuntu, sans-serif", label: "Ubuntu" },
+  { value: "'Work Sans', sans-serif", label: "Work Sans" },
+  { value: "system-ui, sans-serif", label: "System" },
+  { value: "Georgia, serif", label: "Georgia (serif)" },
+];
 
 /**
  * Hex color text field with a local draft, committed on blur/Enter only when
- * the text is a valid hex color. Typing a partial value never writes an
- * invalid color into the map.
+ * the text is a valid six-digit hex color (three-digit input is expanded).
+ * Typing a partial value never writes an invalid color into the map.
  */
 function HexField({
   value,
@@ -138,7 +202,10 @@ function HexField({
       style={{ fontFamily: "var(--font-mono)" }}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
-        if (draft !== null && HEX_COLOR_RE.test(draft.trim())) onCommit(draft.trim());
+        if (draft !== null) {
+          const normalized = normalizeHexColor(draft);
+          if (normalized) onCommit(normalized);
+        }
         setDraft(null);
       }}
       onKeyDown={(e) => {
@@ -150,10 +217,17 @@ function HexField({
 
 /** Compact Property Row (Nodal CC standard: label left, control right) */
 function PropRow({ label, children }: { label: string; children: React.ReactNode }) {
+  const controls = Children.map(children, (child) => {
+    if (!isValidElement(child) || typeof child.type !== "string") return child;
+    if (child.type !== "input" && child.type !== "select" && child.type !== "textarea") return child;
+    const props = child.props as { "aria-label"?: string };
+    if (props["aria-label"]) return child;
+    return cloneElement(child as React.ReactElement<{ "aria-label"?: string }>, { "aria-label": label });
+  });
   return (
     <div className="prop-row">
       <span className="prop-label" title={label}>{label}</span>
-      <div className="prop-value">{children}</div>
+      <div className="prop-value">{controls}</div>
     </div>
   );
 }
@@ -283,6 +357,8 @@ export function LinesPanel() {
                       <div key={l.id} role="listitem" className="line-group">
                         <div
                           className="line-item"
+                          role="button"
+                          tabIndex={0}
                           aria-current={isActive ? "true" : "false"}
                           aria-expanded={isExpanded}
                           style={{ opacity: isHidden ? 0.5 : 1 }}
@@ -290,6 +366,15 @@ export function LinesPanel() {
                             setActiveLine(l.id);
                             selectLine(l.id);
                             setExpandedLineId((prev) => (prev === l.id ? null : l.id));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setActiveLine(l.id);
+                              selectLine(l.id);
+                              setExpandedLineId((prev) => (prev === l.id ? null : l.id));
+                            }
                           }}
                         >
                           <button
@@ -322,7 +407,7 @@ export function LinesPanel() {
                         </div>
 
                         {isExpanded && (
-                          <div className="line-stations" role="list">
+                          <div className="line-stations">
                             <span
                               className="line-stations-rail"
                               style={{ background: l.color }}
@@ -339,7 +424,6 @@ export function LinesPanel() {
                                   <button
                                     key={st.id}
                                     type="button"
-                                    role="listitem"
                                     className={`line-station-item${isStSelected ? " is-selected" : ""}`}
                                     aria-current={isStSelected ? "true" : undefined}
                                     onClick={() => {
@@ -409,7 +493,8 @@ export function LinesPanel() {
                       if (activeLineId) {
                         useEditor.getState().setLineColor(activeLineId, p.color);
                       } else {
-                        addLine(p.name);
+                        const newLineId = addLine(p.name);
+                        useEditor.getState().setLineColor(newLineId, p.color);
                       }
                     }}
                   />
@@ -504,6 +589,7 @@ function anchorName(anchor: Anchor, lang: import("../i18n.js").UiLang): string {
 /** Right Docked Panel: Properties, Map Appearance, Alignment */
 export function PropertiesPanel() {
   const [markEditor, setMarkEditor] = useState<{ symbolId?: string | undefined } | null>(null);
+  const templateFileRef = useRef<HTMLInputElement>(null);
   const tab = useEditor((s) => s.propertiesTab);
   const setTab = useEditor((s) => s.setPropertiesTab);
   const map = useEditor((s) => s.map);
@@ -595,18 +681,7 @@ export function PropertiesPanel() {
   const multiStation = selectedStationIds.length > 1;
 
   const handleAlign = (edge: StationAlignEdge) => {
-    if (selectedStationIds.length >= 2) {
-      alignSelectedStations(edge);
-      return;
-    }
-    if (!station) return;
-    const { x, y } = station.position;
-    if (edge === "left") setStationPosition(station.id, { x: Math.round(x / 40) * 40, y });
-    else if (edge === "center") setStationPosition(station.id, { x: Math.round(x / 20) * 20, y });
-    else if (edge === "right") setStationPosition(station.id, { x: Math.ceil(x / 40) * 40, y });
-    else if (edge === "top") setStationPosition(station.id, { x, y: Math.round(y / 40) * 40 });
-    else if (edge === "middle") setStationPosition(station.id, { x, y: Math.round(y / 20) * 20 });
-    else if (edge === "bottom") setStationPosition(station.id, { x, y: Math.ceil(y / 40) * 40 });
+    if (selectedStationIds.length >= 2) alignSelectedStations(edge);
   };
 
   const alignOptions: { edge: StationAlignEdge; label: string; icon: React.ReactNode }[] = [
@@ -934,7 +1009,7 @@ export function PropertiesPanel() {
                   <PropRow label={tr("Color")}>
                     <input
                       type="color"
-                      value={line.color}
+                      value={pickerColor(line.color)}
                       onChange={(e) => setLineColor(line.id, e.target.value)}
                       style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
                     />
@@ -1024,6 +1099,7 @@ export function PropertiesPanel() {
                     <textarea
                       id="nodal-label-text-input"
                       className="prop-input"
+                      aria-label={tr("ToolLabel")}
                       rows={3}
                       value={rawText}
                       onChange={(e) => updateLabelText(label.id, e.target.value)}
@@ -1033,9 +1109,9 @@ export function PropertiesPanel() {
                     <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
                       {(
                         [
-                          { val: "start", label: "Left", icon: <AlignLeftIcon /> },
-                          { val: "middle", label: "Center", icon: <AlignCenterIcon /> },
-                          { val: "end", label: "Right", icon: <AlignRightIcon /> },
+                          { val: "start", key: "AlignLeft", icon: <AlignLeftIcon /> },
+                          { val: "middle", key: "AlignCenter", icon: <AlignCenterIcon /> },
+                          { val: "end", key: "AlignRight", icon: <AlignRightIcon /> },
                         ] as const
                       ).map((opt) => (
                         <button
@@ -1045,7 +1121,8 @@ export function PropertiesPanel() {
                           style={{ flex: 1, justifyContent: "center" }}
                           onClick={() => updateLabelStyle(label.id, { textAlign: opt.val })}
                           aria-pressed={textAlign === opt.val}
-                          title={`Align ${opt.label}`}
+                          aria-label={tr(opt.key)}
+                          title={tr(opt.key)}
                         >
                           {opt.icon}
                         </button>
@@ -1060,31 +1137,12 @@ export function PropertiesPanel() {
                         value={ff}
                         onChange={(e) => updateLabelStyle(label.id, { fontFamily: e.target.value })}
                       >
-                        <option value="Noto Sans, sans-serif">Noto Sans</option>
-                        <option value="'Noto Sans TC', 'Noto Sans', sans-serif">Noto Sans TC</option>
-                        <option value="'Noto Sans SC', sans-serif">Noto Sans SC</option>
-                        <option value="'Noto Sans JP', sans-serif">Noto Sans JP</option>
-                        <option value="'Noto Serif SC', serif">Noto Serif SC</option>
-                        <option value="Inter, system-ui, sans-serif">Inter</option>
-                        <option value="Roboto, sans-serif">Roboto</option>
-                        <option value="'Open Sans', sans-serif">Open Sans</option>
-                        <option value="Lato, sans-serif">Lato</option>
-                        <option value="Montserrat, sans-serif">Montserrat</option>
-                        <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans</option>
-                        <option value="'Space Grotesk', sans-serif">Space Grotesk</option>
-                        <option value="'IBM Plex Sans', sans-serif">IBM Plex Sans</option>
-                        <option value="'IBM Plex Mono', monospace">IBM Plex Mono</option>
-                        <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
-                        <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
-                        <option value="Oswald, sans-serif">Oswald</option>
-                        <option value="Anton, sans-serif">Anton</option>
-                        <option value="Poppins, sans-serif">Poppins</option>
-                        <option value="Raleway, sans-serif">Raleway</option>
-                        <option value="Manrope, sans-serif">Manrope</option>
-                        <option value="Merriweather, serif">Merriweather</option>
-                        <option value="'Playfair Display', serif">Playfair Display</option>
-                        <option value="Georgia, serif">Georgia</option>
-                        <option value="system-ui, sans-serif">System</option>
+                        {FONT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                        {!FONT_OPTIONS.some((opt) => opt.value === ff) && (
+                          <option value={ff}>{ff.split(",")[0]!.replace(/['"]/g, "").trim()}</option>
+                        )}
                       </select>
                     </PropRow>
 
@@ -1193,7 +1251,7 @@ export function PropertiesPanel() {
                     <PropRow label={tr("TextColor")}>
                       <input
                         type="color"
-                        value={color}
+                        value={pickerColor(color)}
                         onChange={(e) => updateLabelStyle(label.id, { color: e.target.value })}
                         style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
                       />
@@ -1218,7 +1276,7 @@ export function PropertiesPanel() {
                     <PropRow label="Outline">
                       <input
                         type="color"
-                        value={st.strokeColor ?? "#ffffff"}
+                        value={pickerColor(st.strokeColor ?? "#ffffff")}
                         onChange={(e) =>
                           updateLabelStyle(label.id, { strokeColor: e.target.value, strokeWidth: st.strokeWidth || 3 })
                         }
@@ -1258,7 +1316,6 @@ export function PropertiesPanel() {
                               paddingX: st.paddingX ?? 10,
                               paddingY: st.paddingY ?? 4,
                               borderRadius: st.borderRadius ?? 6,
-                              color: st.color ?? "#ffffff",
                             });
                           } else {
                             updateLabelStyle(label.id, {
@@ -1277,7 +1334,7 @@ export function PropertiesPanel() {
                         <PropRow label="Fill">
                           <input
                             type="color"
-                            value={st.backgroundColor ?? "#1473e6"}
+                            value={pickerColor(st.backgroundColor ?? "#1473e6")}
                             onChange={(e) => updateLabelStyle(label.id, { backgroundColor: e.target.value })}
                             style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
                           />
@@ -1338,7 +1395,7 @@ export function PropertiesPanel() {
                         <PropRow label="Border">
                           <input
                             type="color"
-                            value={st.borderColor ?? "#000000"}
+                            value={pickerColor(st.borderColor ?? "#000000")}
                             onChange={(e) =>
                               updateLabelStyle(label.id, { borderColor: e.target.value, borderWidth: st.borderWidth || 1.5 })
                             }
@@ -1652,40 +1709,46 @@ export function PropertiesPanel() {
               >
                 {tr("ExportTemplate")}
               </button>
-              <label className="btn btn-sm" style={{ width: "100%", justifyContent: "center", cursor: "pointer" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ width: "100%", justifyContent: "center" }}
+                onClick={() => templateFileRef.current?.click()}
+              >
                 {tr("UploadTemplate")}
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  aria-label={tr("UploadTemplate")}
-                  hidden
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (!f) return;
-                    try {
-                      const { validateTemplate } = await import("@nodal/core");
-                      const parsed = JSON.parse(await f.text());
-                      const issues = validateTemplate(parsed);
-                      if (issues.length) {
-                        useEditor.getState().setError("Template invalid: " + issues[0] + ". See docs/TEMPLATES.md.");
-                        return;
-                      }
-                      // Go through the undoable store action, not loadMap,
-                      // so applying a template keeps the undo history.
-                      useEditor.getState().applyTemplate(parsed);
-                    } catch {
-                      useEditor.getState().setError("Couldn't read that template. Use a .json file.");
+              </button>
+              <input
+                ref={templateFileRef}
+                type="file"
+                accept="application/json,.json"
+                aria-label={tr("UploadTemplate")}
+                hidden
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  try {
+                    const { validateTemplate } = await import("@nodal/core");
+                    const parsed = JSON.parse(await f.text());
+                    const issues = validateTemplate(parsed);
+                    if (issues.length) {
+                      useEditor.getState().setError("Template invalid: " + issues[0] + ". See docs/TEMPLATES.md.");
+                      return;
                     }
-                  }}
-                />
-              </label>
+                    // Go through the undoable store action, not loadMap,
+                    // so applying a template keeps the undo history.
+                    useEditor.getState().applyTemplate(parsed);
+                  } catch {
+                    useEditor.getState().setError("Couldn't read that template. Use a .json file.");
+                  }
+                }}
+              />
             </CollapsibleSection>
             <CollapsibleSection sectionId="map-canvas" title={tr("MapCanvas")} defaultOpen={true}>
               <PropRow label={tr("Background")}>
                 <input
                   type="color"
-                  value={map.style.background}
+                  value={pickerColor(map.style.background)}
                   onChange={(e) => setMapBackground(e.target.value)}
                   style={{ width: 28, height: 22, border: "none", cursor: "pointer", background: "none" }}
                 />
@@ -1762,8 +1825,8 @@ export function PropertiesPanel() {
                   onChange={(e) => setLabelLanguage(e.target.value)}
                 >
                   <option value="en">English Primary</option>
-                  <option value="zh-TW">繁�?中�? Primary</option>
-                  <option value="ja">?�本�?Primary</option>
+                  <option value="zh-TW">繁體中文 Primary</option>
+                  <option value="ja">日本語 Primary</option>
                 </select>
               </PropRow>
 
@@ -1773,50 +1836,21 @@ export function PropertiesPanel() {
                   value={map.style.fontFamily ?? "Noto Sans, sans-serif"}
                   onChange={(e) => setFontFamily(e.target.value)}
                 >
-                  <option value="Anton, sans-serif">Anton</option>
-                  <option value="Archivo, sans-serif">Archivo</option>
-                  <option value="Barlow, sans-serif">Barlow</option>
-                  <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
-                  <option value="'Fira Sans', sans-serif">Fira Sans</option>
-                  <option value="'IBM Plex Sans', sans-serif">IBM Plex Sans</option>
-                  <option value="'IBM Plex Mono', monospace">IBM Plex Mono</option>
-                  <option value="Inter, system-ui, sans-serif">Inter</option>
-                  <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
-                  <option value="Karla, sans-serif">Karla</option>
-                  <option value="Lato, sans-serif">Lato</option>
-                  <option value="Manrope, sans-serif">Manrope</option>
-                  <option value="Merriweather, serif">Merriweather</option>
-                  <option value="Montserrat, sans-serif">Montserrat</option>
-                  <option value="Mulish, sans-serif">Mulish</option>
-                  <option value="Noto Sans, sans-serif">Noto Sans</option>
-                  <option value="'Noto Sans JP', sans-serif">Noto Sans JP</option>
-                  <option value="'Noto Sans SC', sans-serif">Noto Sans SC</option>
-                  <option value="'Noto Sans TC', 'Noto Sans', sans-serif">Noto Sans TC</option>
-                  <option value="'Noto Serif SC', serif">Noto Serif SC</option>
-                  <option value="Nunito, sans-serif">Nunito</option>
-                  <option value="'Open Sans', sans-serif">Open Sans</option>
-                  <option value="Oswald, sans-serif">Oswald</option>
-                  <option value="'Playfair Display', serif">Playfair Display</option>
-                  <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans</option>
-                  <option value="Poppins, sans-serif">Poppins</option>
-                  <option value="'Public Sans', sans-serif">Public Sans</option>
-                  <option value="Quicksand, sans-serif">Quicksand</option>
-                  <option value="Raleway, sans-serif">Raleway</option>
-                  <option value="Roboto, sans-serif">Roboto</option>
-                  <option value="Rubik, sans-serif">Rubik</option>
-                  <option value="'Source Sans 3', sans-serif">Source Sans 3</option>
-                  <option value="'Space Grotesk', sans-serif">Space Grotesk</option>
-                  <option value="Ubuntu, sans-serif">Ubuntu</option>
-                  <option value="'Work Sans', sans-serif">Work Sans</option>
-                  <option value="system-ui, sans-serif">System</option>
-                  <option value="Georgia, serif">Georgia (serif)</option>
+                  {FONT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                  {!FONT_OPTIONS.some((opt) => opt.value === (map.style.fontFamily ?? "Noto Sans, sans-serif")) && (
+                    <option value={map.style.fontFamily}>
+                      {(map.style.fontFamily ?? "").split(",")[0]!.replace(/['"]/g, "").trim()}
+                    </option>
+                  )}
                 </select>
               </PropRow>
 
               <PropRow label={tr("TextColor")}>
                 <input
                   type="color"
-                  value={map.style.labelColor ?? "#000000"}
+                  value={pickerColor(map.style.labelColor ?? "#000000")}
                   onChange={(e) => setLabelColor(e.target.value)}
                   aria-label={tr("TextColor")}
                 />
@@ -1850,9 +1884,12 @@ export function PropertiesPanel() {
               </PropRow>
 
               <PropRow label={tr("Tracking")}>
-                <input type="number" className="prop-input" min={-2} max={8} step={0.5}
+                <NumberField
+                  ariaLabel={tr("Tracking")}
+                  step={0.5}
                   value={map.style.letterSpacing ?? 0}
-                  onChange={(e) => setLetterSpacing(Number(e.target.value) || 0)} />
+                  onCommit={(n) => setLetterSpacing(n)}
+                />
               </PropRow>
 
               <div style={{ marginTop: 12 }}>
@@ -1927,7 +1964,7 @@ export function PropertiesPanel() {
                   className="btn btn-tool"
                   data-align={edge}
                   title={label}
-                  disabled={selectedStationIds.length === 0 && !station}
+                  disabled={selectedStationIds.length < 2}
                   onClick={() => handleAlign(edge)}
                 >
                   {icon} {label}

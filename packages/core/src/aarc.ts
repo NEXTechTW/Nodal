@@ -175,7 +175,7 @@ export function aarcToMetroMap(aarc: AarcFile): MetroMap {
     const a = map.stations[from];
     const b = map.stations[to];
     if (!a || !b) return;
-    if (link.type === 0 || link.type === 1 || link.type === 4) {
+    if (link.type === undefined || link.type === 0 || link.type === 1 || link.type === 4) {
       a.kind = "interchange";
       b.kind = "interchange";
       return;

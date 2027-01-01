@@ -18,6 +18,8 @@ export interface StationTemplate {
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 const STYLE_COLOR_KEYS = ["background", "labelColor"] as const;
 const STYLE_NUMBER_KEYS = ["gridStep", "cornerRadius", "fontSize", "stationRadius", "letterSpacing", "fontWeight"] as const;
+const FONT_STYLES = new Set(["normal", "italic"]);
+const TEXT_TRANSFORMS = new Set(["none", "uppercase", "lowercase"]);
 
 export function validateTemplate(value: unknown): string[] {
   const issues: string[] = [];
@@ -48,10 +50,36 @@ export function validateTemplate(value: unknown): string[] {
           issues.push(`style.${key} must be a finite number`);
         }
       }
-      for (const key of ["fontFamily", "labelLanguage", "fontStyle", "textTransform"] as const) {
+      for (const key of ["gridStep", "fontSize", "stationRadius"] as const) {
+        const n = style[key];
+        if (typeof n === "number" && Number.isFinite(n) && n <= 0) issues.push(`style.${key} must be > 0`);
+      }
+      if (typeof style.cornerRadius === "number" && Number.isFinite(style.cornerRadius) && style.cornerRadius < 0) {
+        issues.push("style.cornerRadius must be >= 0");
+      }
+      if (
+        typeof style.fontWeight === "number" &&
+        Number.isFinite(style.fontWeight) &&
+        (style.fontWeight < 1 || style.fontWeight > 1000)
+      ) {
+        issues.push("style.fontWeight must be from 1 to 1000");
+      }
+      for (const key of ["fontFamily", "labelLanguage"] as const) {
         if (style[key] !== undefined && typeof style[key] !== "string") {
           issues.push(`style.${key} must be a string`);
         }
+      }
+      if (
+        style.fontStyle !== undefined &&
+        (typeof style.fontStyle !== "string" || !FONT_STYLES.has(style.fontStyle))
+      ) {
+        issues.push("style.fontStyle must be normal or italic");
+      }
+      if (
+        style.textTransform !== undefined &&
+        (typeof style.textTransform !== "string" || !TEXT_TRANSFORMS.has(style.textTransform))
+      ) {
+        issues.push("style.textTransform must be none, uppercase, or lowercase");
       }
     }
   }

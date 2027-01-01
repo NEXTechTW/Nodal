@@ -36,7 +36,10 @@ export function JourneyPlanner({ result }: { result: JourneyResult | null }) {
   // the open area to its right; on narrow screens keep it below the card.
   const lastFit = useRef<string | null>(null);
   useEffect(() => {
-    if (!from || !to || !result?.found || from === to) return;
+    if (!from || !to || !result?.found || from === to) {
+      lastFit.current = null;
+      return;
+    }
     const key = `${from}\u0000${to}`;
     if (lastFit.current === key) return;
     lastFit.current = key;

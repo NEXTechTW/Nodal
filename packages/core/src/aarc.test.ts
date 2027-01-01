@@ -158,6 +158,19 @@ describe("AARC import", () => {
       { from: "2", to: "1", waypoints: [{ x: 50, y: 50 }] },
     ]);
   });
+  it("treats links with no type as interchange links without creating transfers", () => {
+    const m = aarcToMetroMap({
+      lines: [{ id: 1, pts: [1, 2], color: "#000000" }],
+      points: [
+        { id: 1, pos: [0, 0], name: "A" },
+        { id: 2, pos: [100, 0], name: "B" },
+      ],
+      pointLinks: [{ pts: [1, 2] }],
+    });
+    expect(m.stations["1"]!.kind).toBe("interchange");
+    expect(m.stations["2"]!.kind).toBe("interchange");
+    expect(Object.keys(m.transfers ?? {})).toHaveLength(0);
+  });
   it("treats fat pointLinks as interchanges, dot links as transfers", () => {
     const m = aarcToMetroMap({
       lines: [{ id: 1, pts: [1, 2, 3, 4], color: "#000000" }],

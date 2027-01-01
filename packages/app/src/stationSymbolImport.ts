@@ -1,4 +1,4 @@
-import { createId, type StationSymbol } from "@nodal/core";
+import { MAX_STATION_SYMBOL_PATH_LENGTH, createId, type StationSymbol } from "@nodal/core";
 
 type Matrix = [number, number, number, number, number, number];
 type Paint = { fill: string; stroke: string; strokeWidth: number };
@@ -110,7 +110,9 @@ function color(source: string): string {
 }
 
 function pathData(source: string): string {
-  if (!source.trim() || source.length > 20000) fail("Path data must contain 1 to 20000 characters.");
+  if (!source.trim() || source.length > MAX_STATION_SYMBOL_PATH_LENGTH) {
+    fail(`Path data must contain 1 to ${MAX_STATION_SYMBOL_PATH_LENGTH} characters.`);
+  }
   const tokens = source.match(new RegExp(`[a-zA-Z]|${NUMBER}`, "g")) ?? [];
   if (/[^\s,]/.test(source.replace(new RegExp(`[a-zA-Z]|${NUMBER}`, "g"), " ")) || /^\s*,|,\s*,|,\s*$|[a-zA-Z]\s*,|,\s*[a-zA-Z]/.test(source)) {
     fail("Invalid path data.");
