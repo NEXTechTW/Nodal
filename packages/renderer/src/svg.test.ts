@@ -246,7 +246,10 @@ describe("renderer/svg", () => {
 
   it("opens the print view without noopener and keeps the blob URL until print", async () => {
     vi.useFakeTimers();
-    const createObjectURL = vi.fn((_blob: Blob) => "blob:print");
+    const createObjectURL = vi.fn((blob: Blob) => {
+      void blob;
+      return "blob:print";
+    });
     const revokeObjectURL = vi.fn();
     vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
     let onLoad: (() => void) | undefined;
