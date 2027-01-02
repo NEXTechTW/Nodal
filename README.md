@@ -16,7 +16,7 @@
 <br />
 <div align="center">
   <a href="https://github.com/NEXTechTW/Nodal">
-    <img src=".github/splash.png" alt="Nodal 橫幅" width="100%" />
+    <img src=".github/splash01.png" alt="Nodal 橫幅" width="100%" />
   </a>
 
   <h1 align="center">Nodal</h1>
